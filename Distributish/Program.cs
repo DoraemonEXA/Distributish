@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using Distributish.Components;
+using Distributish.Localization;
 using Distributish.Management;
 using Distributish.ManagementUi;
 using Distributish.Security;
@@ -18,6 +19,9 @@ if (enrollAdmin)
 }
 
 builder.Services.AddRazorComponents();
+builder.Services.AddLocalization();
+builder.Services.AddSingleton<UiText>();
+builder.Services.Configure<RequestLocalizationOptions>(SiteLanguages.Configure);
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddDistributishStorage(builder.Configuration, builder.Environment);
 builder.Services.AddDataProtection().SetApplicationName("Distributish");
@@ -41,6 +45,8 @@ if (!app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseWhen(context => !context.Request.Path.StartsWithSegments("/api")
+    && !context.Request.Path.StartsWithSegments("/openapi"), branch => branch.UseRequestLocalization());
 app.UseWhen(context => HttpMethods.IsGet(context.Request.Method)
     && !context.Request.Path.StartsWithSegments("/api"), branch =>
     branch.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true));
@@ -59,6 +65,7 @@ app.Use(async (context, next) =>
 });
 
 app.MapStaticAssets();
+app.MapPost("/language", SiteLanguages.Change).AllowAnonymous().ExcludeFromDescription();
 app.MapDistributishAuthentication();
 app.MapManagementUiEndpoints();
 app.MapManagementApi();

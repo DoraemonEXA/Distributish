@@ -4,20 +4,20 @@
 @inject ReleaseManagementService Releases
 @inject NavigationManager Navigation
 
-<PageTitle>@(draft?.DisplayVersion ?? "Draft") · Distributish</PageTitle>
+<PageTitle>@(draft?.DisplayVersion ?? T["Draft"]) · Distributish</PageTitle>
 
 @if (notFound)
 {
-    <section class="empty-state"><h1>Draft not found</h1><p>This draft does not exist or has been discarded.</p><a class="button button-primary" href="/admin">Back to applications</a></section>
+    <section class="empty-state"><h1>@T["Draft not found"]</h1><p>@T["This draft does not exist or has been discarded."]</p><a class="button button-primary" href="/admin">@T["Back to applications"]</a></section>
 }
 else if (draft is null)
 {
-    <p class="notice">Loading draft…</p>
+    <p class="notice">@T["Loading draft…"]</p>
 }
 else
 {
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/admin">Applications</a><span>/</span>
+    <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
+        <a href="/admin">@T["Applications"]</a><span>/</span>
         <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@draft.AppId</a><span>/</span>
         <span>@draft.DisplayVersion</span>
     </nav>
@@ -28,51 +28,51 @@ else
         }
         <div>
             <h1>@draft.DisplayVersion</h1>
-            <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · build @draft.Build</p>
+            <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · @T["build {0}", draft.Build]</p>
         </div>
-        <span class="status-badge">Draft</span>
+        <span class="status-badge">@T["Draft"]</span>
     </header>
 
     <div class="draft-editor">
         <section class="panel">
-            <h2>Edit release</h2>
+            <h2>@T["Edit release"]</h2>
             @if (currentAfterConflict is not null)
             {
                 <div class="conflict-panel" role="alert">
-                    <strong>This draft changed while you were editing.</strong>
-                    <p>Your typed values are preserved below. The saved release is now version <strong>@currentAfterConflict.DisplayVersion</strong>, build <strong>@currentAfterConflict.Build</strong>.</p>
+                    <strong>@T["This draft changed while you were editing."]</strong>
+                    <p>@T["Your typed values are preserved below. The saved release is now version {0}, build {1}.", currentAfterConflict.DisplayVersion, currentAfterConflict.Build]</p>
                     <div class="saved-notes">
-                        <span>Currently saved release notes</span>
-                        <pre>@(string.IsNullOrEmpty(currentAfterConflict.ReleaseNotes) ? "(empty)" : currentAfterConflict.ReleaseNotes)</pre>
+                        <span>@T["Currently saved release notes"]</span>
+                        <pre>@(string.IsNullOrEmpty(currentAfterConflict.ReleaseNotes) ? T["(empty)"] : currentAfterConflict.ReleaseNotes)</pre>
                     </div>
-                    <p>Review the saved values and your form, then submit again to overwrite revision @currentAfterConflict.Revision.</p>
+                    <p>@T["Review the saved values and your form, then submit again to overwrite revision {0}.", currentAfterConflict.Revision]</p>
                 </div>
             }
             <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync">
                 <input type="hidden" name="Edit.ExpectedRevision" value="@Edit.ExpectedRevision" />
                 <div class="two-columns">
-                    <div class="field"><label for="version">Display version</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div>
-                    <div class="field"><label for="build">Build</label><InputNumber id="build" @bind-Value="Edit.Build" min="0" required /></div>
+                    <div class="field"><label for="version">@T["Display version"]</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div>
+                    <div class="field"><label for="build">@T["Build"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="0" required /></div>
                 </div>
                 <div class="field">
-                    <label for="notes">Release notes <span class="optional">optional</span></label>
+                    <label for="notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label>
                     <InputTextArea id="notes" @bind-Value="Edit.ReleaseNotes" />
-                    <small>Plain text. Line breaks are preserved.</small>
+                    <small>@T["Plain text. Line breaks are preserved."]</small>
                 </div>
                 @if (editError is not null) { <p class="form-error" role="alert">@editError</p> }
-                <button class="button button-primary" type="submit">@(currentAfterConflict is null ? "Save changes" : "Save my values over latest")</button>
+                <button class="button button-primary" type="submit">@(currentAfterConflict is null ? T["Save changes"] : T["Save my values over latest"])</button>
             </EditForm>
         </section>
 
         <aside class="panel danger-panel">
-            <h2>Discard draft</h2>
-            <p>This removes build <strong>@draft.Build</strong> for <strong>@draft.Platform / @draft.Architecture</strong> from management lists.</p>
+            <h2>@T["Discard draft"]</h2>
+            <p>@T["This removes build {0} for {1} from management lists.", draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
             <details open="@(discardError is not null)">
-                <summary>Review and confirm</summary>
+                <summary>@T["Review and confirm"]</summary>
                 <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync">
                     <input type="hidden" name="Discard.ExpectedRevision" value="@Discard.ExpectedRevision" />
                     @if (discardError is not null) { <p class="form-error" role="alert">@discardError</p> }
-                    <button class="button button-danger" type="submit">Discard build @draft.Build</button>
+                    <button class="button button-danger" type="submit">@T["Discard build {0}", draft.Build]</button>
                 </EditForm>
             </details>
         </aside>
@@ -120,7 +120,7 @@ else
         editError = null;
         if (Edit.Build is not long build)
         {
-            editError = "Build is required.";
+            editError = T["Build is required."];
             return;
         }
         try
@@ -133,7 +133,7 @@ else
         catch (ManagementConflictException exception)
         {
             currentAfterConflict = await Releases.GetDraftAsync(DraftId);
-            editError = exception.Message;
+            editError = ManagementFeedback.Localize(T, exception);
             if (currentAfterConflict.Revision != Edit.ExpectedRevision)
             {
                 Edit.ExpectedRevision = currentAfterConflict.Revision;
@@ -144,7 +144,7 @@ else
                 currentAfterConflict = null;
             }
         }
-        catch (ManagementException exception) { editError = exception.Message; }
+        catch (ManagementException exception) { editError = ManagementFeedback.Localize(T, exception); }
     }
 
     private async Task DiscardAsync()
@@ -163,9 +163,9 @@ else
             Edit.Build = draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
-            discardError = $"{exception.Message} Review the current target and build, then confirm again.";
+            discardError = T["{0} Review the current target and build, then confirm again.", ManagementFeedback.Localize(T, exception)];
         }
-        catch (ManagementException exception) { discardError = exception.Message; }
+        catch (ManagementException exception) { discardError = ManagementFeedback.Localize(T, exception); }
     }
 
     public sealed class EditDraftModel

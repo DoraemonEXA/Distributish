@@ -1,0 +1,77 @@
+@using Distributish.Security
+@using Distributish.Storage
+@using Microsoft.Extensions.Options
+@inject DataRootOptions Storage
+@inject IWebHostEnvironment Environment
+@inject IOptionsMonitor<DistributishSecurityOptions> Security
+
+<section class="panel site-settings" aria-labelledby="site-settings-title">
+    <h2 id="site-settings-title">@T["Website settings"]</h2>
+    <p class="settings-intro">@T["Effective values used by this running server."]</p>
+
+    <h3>@T["Storage"]</h3>
+    <dl class="settings-list">
+        <div>
+            <dt>@T["Data root"]</dt>
+            <dd><code>@Storage.RootPath</code></dd>
+        </div>
+        <div>
+            <dt>@T["Database"]</dt>
+            <dd><code>@Storage.DatabasePath</code></dd>
+        </div>
+        <div>
+            <dt>@T["Application logos"]</dt>
+            <dd><code>@Storage.LogosPath</code></dd>
+        </div>
+        <div>
+            <dt>@T["Data protection keys"]</dt>
+            <dd><code>@Storage.KeysPath</code></dd>
+        </div>
+    </dl>
+
+    <h3>@T["Application"]</h3>
+    <dl class="settings-list">
+        <div>
+            <dt>@T["Environment"]</dt>
+            <dd>@Environment.EnvironmentName</dd>
+        </div>
+        <div>
+            <dt>@T["Content root"]</dt>
+            <dd><code>@Environment.ContentRootPath</code></dd>
+        </div>
+        <div>
+            <dt>@T["Static files root"]</dt>
+            <dd><code>@Environment.WebRootPath</code></dd>
+        </div>
+        <div>
+            <dt>@T["Management page"]</dt>
+            <dd><code>/admin</code></dd>
+        </div>
+        <div>
+            <dt>@T["Management API"]</dt>
+            <dd><code>/api/v1/manage</code></dd>
+        </div>
+        <div>
+            <dt>@T["OpenAPI document"]</dt>
+            <dd>@(Environment.IsDevelopment() ? T["Available in Development"] : T["Disabled outside Development"])</dd>
+        </div>
+    </dl>
+
+    <h3>@T["Authentication"]</h3>
+    <dl class="settings-list">
+        <div>
+            <dt>@T["Administrator TOTP"]</dt>
+            <dd>@Status(Security.CurrentValue.AdminTotpSecret)</dd>
+        </div>
+        <div>
+            <dt>@T["CI bearer key"]</dt>
+            <dd>@Status(Security.CurrentValue.CiKey)</dd>
+        </div>
+    </dl>
+</section>
+
+@code {
+    private string Status(string? value) => string.IsNullOrWhiteSpace(value)
+        ? T["Not configured"]
+        : T["Configured"];
+}

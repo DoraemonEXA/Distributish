@@ -1,0 +1,193 @@
+<?xml version="1.0" encoding="utf-8"?>
+<root>
+    <xsd:schema id="root" xmlns="" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:msdata="urn:schemas-microsoft-com:xml-msdata">
+        <xsd:import namespace="http://www.w3.org/XML/1998/namespace" />
+        <xsd:element name="root" msdata:IsDataSet="true">
+            <xsd:complexType>
+                <xsd:choice maxOccurs="unbounded">
+                    <xsd:element name="metadata">
+                        <xsd:complexType>
+                            <xsd:sequence>
+                                <xsd:element name="value" type="xsd:string" minOccurs="0" />
+                            </xsd:sequence>
+                            <xsd:attribute name="name" use="required" type="xsd:string" />
+                            <xsd:attribute name="type" type="xsd:string" />
+                            <xsd:attribute name="mimetype" type="xsd:string" />
+                            <xsd:attribute ref="xml:space" />
+                        </xsd:complexType>
+                    </xsd:element>
+                    <xsd:element name="assembly">
+                        <xsd:complexType>
+                            <xsd:attribute name="alias" type="xsd:string" />
+                            <xsd:attribute name="name" type="xsd:string" />
+                        </xsd:complexType>
+                    </xsd:element>
+                    <xsd:element name="data">
+                        <xsd:complexType>
+                            <xsd:sequence>
+                                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                                <xsd:element name="comment" type="xsd:string" minOccurs="0" msdata:Ordinal="2" />
+                            </xsd:sequence>
+                            <xsd:attribute name="name" type="xsd:string" use="required" msdata:Ordinal="1" />
+                            <xsd:attribute name="type" type="xsd:string" msdata:Ordinal="3" />
+                            <xsd:attribute name="mimetype" type="xsd:string" msdata:Ordinal="4" />
+                            <xsd:attribute ref="xml:space" />
+                        </xsd:complexType>
+                    </xsd:element>
+                    <xsd:element name="resheader">
+                        <xsd:complexType>
+                            <xsd:sequence>
+                                <xsd:element name="value" type="xsd:string" minOccurs="0" msdata:Ordinal="1" />
+                            </xsd:sequence>
+                            <xsd:attribute name="name" type="xsd:string" use="required" />
+                        </xsd:complexType>
+                    </xsd:element>
+                </xsd:choice>
+            </xsd:complexType>
+        </xsd:element>
+    </xsd:schema>
+    <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+    <resheader name="version"><value>2.0</value></resheader>
+    <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+    <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+    <data name="Distributish home" xml:space="preserve"><value>Distributish 首页</value></data>
+    <data name="Primary navigation" xml:space="preserve"><value>主导航</value></data>
+    <data name="Home" xml:space="preserve"><value>首页</value></data>
+    <data name="Manage" xml:space="preserve"><value>管理</value></data>
+    <data name="Sign out" xml:space="preserve"><value>退出登录</value></data>
+    <data name="Admin" xml:space="preserve"><value>管理后台</value></data>
+    <data name="Something went wrong." xml:space="preserve"><value>出现了错误。</value></data>
+    <data name="Reload" xml:space="preserve"><value>重新加载</value></data>
+    <data name="Manage application channels and release drafts from this self-hosted server." xml:space="preserve"><value>在此服务器上管理应用的发布渠道和版本草稿。</value></data>
+    <data name="Open management" xml:space="preserve"><value>进入管理后台</value></data>
+    <data name="Not found" xml:space="preserve"><value>页面未找到</value></data>
+    <data name="Page not found" xml:space="preserve"><value>找不到页面</value></data>
+    <data name="The page may have moved, or the address may be incomplete." xml:space="preserve"><value>页面可能已移至其他位置，请检查地址是否完整。</value></data>
+    <data name="Back to the store" xml:space="preserve"><value>返回商店</value></data>
+    <data name="Error" xml:space="preserve"><value>错误</value></data>
+    <data name="Error." xml:space="preserve"><value>出现错误</value></data>
+    <data name="An error occurred while processing your request." xml:space="preserve"><value>处理请求时出现错误。</value></data>
+    <data name="Request ID" xml:space="preserve"><value>请求 ID</value></data>
+    <data name="Development Mode" xml:space="preserve"><value>开发模式</value></data>
+    <data name="The Development environment displays more details about this error." xml:space="preserve"><value>Development 环境会显示此错误的详细信息。</value></data>
+    <data name="Use the Development environment only for local debugging." xml:space="preserve"><value>请仅在本地调试时使用 Development 环境。</value></data>
+    <data name="Exception details may contain sensitive information." xml:space="preserve"><value>异常详情可能包含敏感信息。</value></data>
+    <data name="For local debugging, set ASPNETCORE_ENVIRONMENT to Development and restart the app." xml:space="preserve"><value>如需本地调试，请将 ASPNETCORE_ENVIRONMENT 设置为 Development 并重新启动应用。</value></data>
+    <data name="Rejoining the server..." xml:space="preserve"><value>正在重新连接服务器…</value></data>
+    <data name="Rejoin failed... trying again in" xml:space="preserve"><value>连接失败，将在</value></data>
+    <data name="seconds." xml:space="preserve"><value>秒后重试。</value></data>
+    <data name="Failed to rejoin." xml:space="preserve"><value>无法重新连接。</value></data>
+    <data name="Please retry or reload the page." xml:space="preserve"><value>请重试或重新加载页面。</value></data>
+    <data name="Retry" xml:space="preserve"><value>重试</value></data>
+    <data name="The session has been paused by the server." xml:space="preserve"><value>服务器已暂停此会话。</value></data>
+    <data name="Failed to resume the session." xml:space="preserve"><value>无法恢复会话。</value></data>
+    <data name="Resume" xml:space="preserve"><value>恢复会话</value></data>
+    <data name="Website settings" xml:space="preserve"><value>网站设置</value></data>
+    <data name="Effective values used by this running server." xml:space="preserve"><value>此服务器当前实际使用的配置值。</value></data>
+    <data name="Storage" xml:space="preserve"><value>存储</value></data>
+    <data name="Data root" xml:space="preserve"><value>数据根目录</value></data>
+    <data name="Database" xml:space="preserve"><value>数据库</value></data>
+    <data name="Application logos" xml:space="preserve"><value>应用图标</value></data>
+    <data name="Data protection keys" xml:space="preserve"><value>数据保护密钥</value></data>
+    <data name="Application" xml:space="preserve"><value>应用程序</value></data>
+    <data name="Environment" xml:space="preserve"><value>运行环境</value></data>
+    <data name="Content root" xml:space="preserve"><value>内容根目录</value></data>
+    <data name="Static files root" xml:space="preserve"><value>静态文件根目录</value></data>
+    <data name="Management page" xml:space="preserve"><value>管理页面</value></data>
+    <data name="Management API" xml:space="preserve"><value>管理 API</value></data>
+    <data name="OpenAPI document" xml:space="preserve"><value>OpenAPI 文档</value></data>
+    <data name="Available in Development" xml:space="preserve"><value>在开发环境中可用</value></data>
+    <data name="Disabled outside Development" xml:space="preserve"><value>在非开发环境中禁用</value></data>
+    <data name="Authentication" xml:space="preserve"><value>身份验证</value></data>
+    <data name="Administrator TOTP" xml:space="preserve"><value>管理员 TOTP</value></data>
+    <data name="CI bearer key" xml:space="preserve"><value>CI Bearer 密钥</value></data>
+    <data name="Configured" xml:space="preserve"><value>已配置</value></data>
+    <data name="Not configured" xml:space="preserve"><value>未配置</value></data>
+    <data name="Applications" xml:space="preserve"><value>应用程序</value></data>
+    <data name="Create a project once, then shape its channels and releases." xml:space="preserve"><value>创建应用后，即可管理其渠道和发布版本。</value></data>
+    <data name="New application" xml:space="preserve"><value>新建应用</value></data>
+    <data name="Create an application" xml:space="preserve"><value>创建应用</value></data>
+    <data name="The permanent ID is used by browser URLs and CI. A stable channel and deterministic logo are created automatically." xml:space="preserve"><value>永久 ID 用于浏览器 URL 和 CI。系统会自动创建名为 stable 的渠道和可重复生成的默认图标。</value></data>
+    <data name="Application ID" xml:space="preserve"><value>应用 ID</value></data>
+    <data name="Create application" xml:space="preserve"><value>创建应用</value></data>
+    <data name="Loading applications…" xml:space="preserve"><value>正在加载应用…</value></data>
+    <data name="No applications yet" xml:space="preserve"><value>尚无应用</value></data>
+    <data name="Create the first application to begin a stable release track." xml:space="preserve"><value>创建第一个应用以开始稳定版发布流程。</value></data>
+    <data name="{0} channel" xml:space="preserve"><value>{0} 个渠道</value></data>
+    <data name="{0} channels" xml:space="preserve"><value>{0} 个渠道</value></data>
+    <data name="Application not found" xml:space="preserve"><value>找不到应用</value></data>
+    <data name="This application does not exist or is no longer available." xml:space="preserve"><value>此应用不存在或已不可用。</value></data>
+    <data name="Back to applications" xml:space="preserve"><value>返回应用列表</value></data>
+    <data name="Loading application…" xml:space="preserve"><value>正在加载应用…</value></data>
+    <data name="Breadcrumb" xml:space="preserve"><value>面包屑导航</value></data>
+    <data name="{0} active draft" xml:space="preserve"><value>{0} 个有效草稿</value></data>
+    <data name="{0} active drafts" xml:space="preserve"><value>{0} 个有效草稿</value></data>
+    <data name="Drafts" xml:space="preserve"><value>草稿</value></data>
+    <data name="New draft" xml:space="preserve"><value>新建草稿</value></data>
+    <data name="Channel" xml:space="preserve"><value>渠道</value></data>
+    <data name="Build" xml:space="preserve"><value>构建号</value></data>
+    <data name="Release notes" xml:space="preserve"><value>发布说明</value></data>
+    <data name="optional" xml:space="preserve"><value>可选</value></data>
+    <data name="Save draft" xml:space="preserve"><value>保存草稿</value></data>
+    <data name="No drafts in this application." xml:space="preserve"><value>此应用中没有草稿。</value></data>
+    <data name="build {0}" xml:space="preserve"><value>构建号 {0}</value></data>
+    <data name="Save name" xml:space="preserve"><value>保存名称</value></data>
+    <data name="Application logo" xml:space="preserve"><value>应用图标</value></data>
+    <data name="PNG, up to 2 MiB and 2048 × 2048." xml:space="preserve"><value>PNG 格式，最大 2 MiB、2048 × 2048。</value></data>
+    <data name="Upload logo" xml:space="preserve"><value>上传图标</value></data>
+    <data name="Channels" xml:space="preserve"><value>渠道</value></data>
+    <data name="New channel ID" xml:space="preserve"><value>新渠道 ID</value></data>
+    <data name="Add channel" xml:space="preserve"><value>添加渠道</value></data>
+    <data name="The saved name is now '{0}'. Review your entry before saving again." xml:space="preserve"><value>当前保存的名称为“{0}”。请检查输入后再次保存。</value></data>
+    <data name="Build is required." xml:space="preserve"><value>必须填写构建号。</value></data>
+    <data name="{0} Existing release: {1}" xml:space="preserve"><value>{0} 已有发布版本：{1}</value></data>
+    <data name="Draft" xml:space="preserve"><value>草稿</value></data>
+    <data name="Draft not found" xml:space="preserve"><value>找不到草稿</value></data>
+    <data name="This draft does not exist or has been discarded." xml:space="preserve"><value>此草稿不存在或已被丢弃。</value></data>
+    <data name="Loading draft…" xml:space="preserve"><value>正在加载草稿…</value></data>
+    <data name="Edit release" xml:space="preserve"><value>编辑发布版本</value></data>
+    <data name="This draft changed while you were editing." xml:space="preserve"><value>您编辑期间，此草稿已发生更改。</value></data>
+    <data name="Your typed values are preserved below. The saved release is now version {0}, build {1}." xml:space="preserve"><value>您输入的值已保留在下方。当前保存的发布版本为 {0}，构建号为 {1}。</value></data>
+    <data name="Currently saved release notes" xml:space="preserve"><value>当前保存的发布说明</value></data>
+    <data name="(empty)" xml:space="preserve"><value>（空）</value></data>
+    <data name="Review the saved values and your form, then submit again to overwrite revision {0}." xml:space="preserve"><value>请检查已保存的值和表单，然后再次提交以覆盖修订版 {0}。</value></data>
+    <data name="Plain text. Line breaks are preserved." xml:space="preserve"><value>纯文本。换行会被保留。</value></data>
+    <data name="Save changes" xml:space="preserve"><value>保存更改</value></data>
+    <data name="Save my values over latest" xml:space="preserve"><value>用我的值覆盖最新内容</value></data>
+    <data name="Discard draft" xml:space="preserve"><value>丢弃草稿</value></data>
+    <data name="This removes build {0} for {1} from management lists." xml:space="preserve"><value>这会从管理列表中移除目标 {1} 的构建号 {0}。</value></data>
+    <data name="Review and confirm" xml:space="preserve"><value>检查并确认</value></data>
+    <data name="Discard build {0}" xml:space="preserve"><value>丢弃构建号 {0}</value></data>
+    <data name="{0} Review the current target and build, then confirm again." xml:space="preserve"><value>{0} 请检查当前目标和构建号，然后再次确认。</value></data>
+    <data name="Admin sign in" xml:space="preserve"><value>管理员登录</value></data>
+    <data name="Enter your code." xml:space="preserve"><value>请输入验证码。</value></data>
+    <data name="Open the authenticator paired with this server and enter its current one-time code." xml:space="preserve"><value>打开与此服务器配对的身份验证器，然后输入当前的一次性验证码。</value></data>
+    <data name="That code could not be verified. Check the code and try again." xml:space="preserve"><value>无法验证该验证码。请检查后重试。</value></data>
+    <data name="Authenticator code" xml:space="preserve"><value>身份验证器验证码</value></data>
+    <data name="The code changes automatically. Spaces are ignored." xml:space="preserve"><value>验证码会自动更新。输入中的空格会被忽略。</value></data>
+    <data name="Sign in" xml:space="preserve"><value>登录</value></data>
+    <data name="App '{0}' was not found." xml:space="preserve"><value>找不到应用“{0}”。</value></data>
+    <data name="App '{0}' already exists." xml:space="preserve"><value>应用“{0}”已存在。</value></data>
+    <data name="The app changed before the logo was saved." xml:space="preserve"><value>保存图标前，应用已被其他操作修改。</value></data>
+    <data name="Channel '{0}' already exists." xml:space="preserve"><value>渠道“{0}”已存在。</value></data>
+    <data name="Channel '{0}' was not found." xml:space="preserve"><value>找不到渠道“{0}”。</value></data>
+    <data name="Release '{0}' was not found." xml:space="preserve"><value>找不到发布草稿“{0}”。</value></data>
+    <data name="An active package draft already exists for this target and build." xml:space="preserve"><value>此目标和构建版本已有一个有效的软件包草稿。</value></data>
+    <data name="Another active package draft already uses this target and build." xml:space="preserve"><value>另一个有效的软件包草稿已使用此目标和构建版本。</value></data>
+    <data name="The app changed after revision {0}." xml:space="preserve"><value>应用在修订版 {0} 后已被修改。</value></data>
+    <data name="The release changed after revision {0}." xml:space="preserve"><value>发布草稿在修订版 {0} 后已被修改。</value></data>
+    <data name="{0} must be 1-64 lowercase letters, numbers, or hyphens and cannot start or end with a hyphen." xml:space="preserve"><value>{0} 必须由 1 至 64 个小写字母、数字或连字符组成，且不能以连字符开头或结尾。</value></data>
+    <data name="{0} must contain 1-{1} characters." xml:space="preserve"><value>{0} 必须包含 1 至 {1} 个字符。</value></data>
+    <data name="Release notes must not exceed 32000 characters." xml:space="preserve"><value>发布说明不能超过 32000 个字符。</value></data>
+    <data name="Build must be a non-negative integer." xml:space="preserve"><value>构建版本必须是非负整数。</value></data>
+    <data name="Logo dimensions must be between 1 and {0} pixels." xml:space="preserve"><value>图标的宽度和高度必须在 1 至 {0} 像素之间。</value></data>
+    <data name="Logo must be a valid PNG image." xml:space="preserve"><value>图标必须是有效的 PNG 图像。</value></data>
+    <data name="Logo must not exceed {0} bytes." xml:space="preserve"><value>图标不能超过 {0} 字节。</value></data>
+    <data name="The logo could not be uploaded. Try another PNG file." xml:space="preserve"><value>无法上传图标，请尝试其他 PNG 文件。</value></data>
+    <data name="App ID" xml:space="preserve"><value>应用 ID</value></data>
+    <data name="Channel ID" xml:space="preserve"><value>渠道 ID</value></data>
+    <data name="Platform" xml:space="preserve"><value>平台</value></data>
+    <data name="Architecture" xml:space="preserve"><value>架构</value></data>
+    <data name="Display name" xml:space="preserve"><value>显示名称</value></data>
+    <data name="Display version" xml:space="preserve"><value>显示版本</value></data>
+</root>

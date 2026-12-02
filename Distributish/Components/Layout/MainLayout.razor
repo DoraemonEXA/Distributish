@@ -1,31 +1,49 @@
 @inherits LayoutComponentBase
+@using Microsoft.AspNetCore.Diagnostics
+@using Microsoft.AspNetCore.Http.Extensions
 
 <div class="site-shell">
     <header class="site-header">
-        <a class="brand" href="/" aria-label="Distributish home">
+        <a class="brand" href="/" aria-label="@T["Distributish home"]">
             <span class="brand-mark" aria-hidden="true">d</span>
             <span>Distributish</span>
         </a>
-        <nav aria-label="Primary navigation">
-            <a href="/">Home</a>
+        <nav aria-label="@T["Primary navigation"]">
+            <a href="/">@T["Home"]</a>
             <AuthorizeView>
                 <Authorized>
-                    <a href="/admin">Manage</a>
+                    <a href="/admin">@T["Manage"]</a>
                     <form method="post" action="/admin/logout" class="nav-form">
                         <AntiforgeryToken />
-                        <button type="submit" class="nav-button">Sign out</button>
+                        <button type="submit" class="nav-button">@T["Sign out"]</button>
                     </form>
                 </Authorized>
                 <NotAuthorized>
-                    <a href="/admin/login">Admin</a>
+                    <a href="/admin/login">@T["Admin"]</a>
                 </NotAuthorized>
             </AuthorizeView>
+            <form method="post" action="/language" class="nav-form">
+                <AntiforgeryToken />
+                <input type="hidden" name="returnUrl" value="@ReturnUrl" />
+                @foreach (var language in SiteLanguages.Choices.Where(choice => choice.Key != T.Language))
+                {
+                    <button type="submit" class="nav-button language-button" name="culture" value="@language.Key" lang="@language.Key">@language.Value</button>
+                }
+            </form>
         </nav>
     </header>
     <main class="page-shell">@Body</main>
 </div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    Something went wrong. <a href="." class="reload">Reload</a>
+    @T["Something went wrong."] <a href="." class="reload">@T["Reload"]</a>
     <span class="dismiss">×</span>
 </div>
+
+@code {
+    [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
+
+    private string ReturnUrl => HttpContext.Features.Get<IStatusCodeReExecuteFeature>() is { } original
+        ? original.OriginalPathBase + original.OriginalPath + original.OriginalQueryString
+        : HttpContext.Request.GetEncodedPathAndQuery();
+}

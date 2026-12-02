@@ -1,0 +1,46 @@
+.site-settings {
+    margin-top: 2rem;
+}
+
+.settings-intro {
+    color: var(--muted);
+}
+
+.site-settings h3 {
+    margin: 1.75rem 0 .65rem;
+    font-size: 1rem;
+}
+
+.settings-list {
+    margin: 0;
+    border-top: 1px solid var(--line);
+}
+
+.settings-list > div {
+    display: grid;
+    grid-template-columns: minmax(9rem, .45fr) minmax(0, 1fr);
+    gap: 1rem;
+    padding: .75rem 0;
+    border-bottom: 1px solid var(--line);
+}
+
+.settings-list dt {
+    color: var(--muted);
+}
+
+.settings-list dd {
+    min-width: 0;
+    margin: 0;
+}
+
+.settings-list code {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+
+@media (max-width: 600px) {
+    .settings-list > div {
+        grid-template-columns: minmax(0, 1fr);
+        gap: .25rem;
+    }
+}

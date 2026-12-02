@@ -35,14 +35,53 @@ public sealed record DraftView(
     long Revision);
 public sealed record LogoContent(byte[] Bytes, string ContentType, string ETag);
 
-public class ManagementException(string message) : Exception(message);
-public sealed class ManagementValidationException(string message) : ManagementException(message);
-public sealed class ManagementNotFoundException(string message) : ManagementException(message);
-public sealed class ManagementConflictException(
-    string message,
-    Guid? existingReleaseId = null,
-    long? currentRevision = null) : ManagementException(message)
+public class ManagementException : Exception
 {
-    public Guid? ExistingReleaseId { get; } = existingReleaseId;
-    public long? CurrentRevision { get; } = currentRevision;
+    public ManagementException(string messageFormat, params object?[] formatArguments)
+        : base(FormatMessage(messageFormat, formatArguments))
+    {
+        MessageFormat = messageFormat;
+        FormatArguments = formatArguments.ToArray();
+    }
+
+    public string MessageFormat { get; }
+    public IReadOnlyList<object?> FormatArguments { get; }
+
+    private static string FormatMessage(string messageFormat, object?[] formatArguments) =>
+        formatArguments.Length == 0
+            ? messageFormat
+            : string.Format(System.Globalization.CultureInfo.InvariantCulture, messageFormat, formatArguments);
+}
+
+public sealed class ManagementValidationException(string messageFormat, params object?[] formatArguments)
+    : ManagementException(messageFormat, formatArguments);
+
+public sealed class ManagementNotFoundException(string messageFormat, params object?[] formatArguments)
+    : ManagementException(messageFormat, formatArguments);
+
+public sealed class ManagementConflictException : ManagementException
+{
+    public ManagementConflictException(
+        string message,
+        Guid? existingReleaseId = null,
+        long? currentRevision = null)
+        : base(message)
+    {
+        ExistingReleaseId = existingReleaseId;
+        CurrentRevision = currentRevision;
+    }
+
+    public ManagementConflictException(
+        string messageFormat,
+        object?[] formatArguments,
+        Guid? existingReleaseId = null,
+        long? currentRevision = null)
+        : base(messageFormat, formatArguments)
+    {
+        ExistingReleaseId = existingReleaseId;
+        CurrentRevision = currentRevision;
+    }
+
+    public Guid? ExistingReleaseId { get; }
+    public long? CurrentRevision { get; }
 }

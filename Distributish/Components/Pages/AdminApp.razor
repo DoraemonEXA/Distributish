@@ -4,52 +4,52 @@
 @inject ReleaseManagementService Releases
 @inject NavigationManager Navigation
 
-<PageTitle>@(app?.DisplayName ?? "Application") · Distributish</PageTitle>
+<PageTitle>@(app?.DisplayName ?? T["Application"]) · Distributish</PageTitle>
 
 @if (notFound)
 {
-    <section class="empty-state"><h1>Application not found</h1><p>This application does not exist or is no longer available.</p><a class="button button-primary" href="/admin">Back to applications</a></section>
+    <section class="empty-state"><h1>@T["Application not found"]</h1><p>@T["This application does not exist or is no longer available."]</p><a class="button button-primary" href="/admin">@T["Back to applications"]</a></section>
 }
 else if (app is null)
 {
-    <p class="notice">Loading application…</p>
+    <p class="notice">@T["Loading application…"]</p>
 }
 else
 {
-    <nav class="breadcrumbs" aria-label="Breadcrumb">
-        <a href="/admin">Applications</a><span>/</span><span>@app.DisplayName</span>
+    <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
+        <a href="/admin">@T["Applications"]</a><span>/</span><span>@app.DisplayName</span>
     </nav>
     <header class="app-heading">
         <img class="app-logo-large" src="@($"{app.LogoUrl}?revision={app.Revision}")" alt="" />
-        <div><h1>@app.DisplayName</h1><p><code>@app.Id</code> · @drafts.Count active draft@(drafts.Count == 1 ? "" : "s")</p></div>
+        <div><h1>@app.DisplayName</h1><p><code>@app.Id</code> · @T[drafts.Count == 1 ? "{0} active draft" : "{0} active drafts", drafts.Count]</p></div>
     </header>
 
     <div class="admin-columns">
         <section class="panel admin-main">
             <div class="section-heading">
-                <h2>Drafts</h2>
-                <a class="button button-primary" href="/admin/apps/@Uri.EscapeDataString(AppId)?create=true">New draft</a>
+                <h2>@T["Drafts"]</h2>
+                <a class="button button-primary" href="/admin/apps/@Uri.EscapeDataString(AppId)?create=true">@T["New draft"]</a>
             </div>
             @if (Create)
             {
                 <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="CreateDraftAsync" class="inset-form">
                     <div class="three-columns">
-                        <div class="field"><label for="channel">Channel</label><InputSelect id="channel" @bind-Value="NewDraft.ChannelId">@foreach (var channel in app.Channels) { <option value="@channel">@channel</option> }</InputSelect></div>
-                        <div class="field"><label for="platform">Platform</label><InputText id="platform" @bind-Value="NewDraft.Platform" list="platforms" /><datalist id="platforms"><option value="windows"></option><option value="linux"></option></datalist></div>
-                        <div class="field"><label for="architecture">Architecture</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
+                        <div class="field"><label for="channel">@T["Channel"]</label><InputSelect id="channel" @bind-Value="NewDraft.ChannelId">@foreach (var channel in app.Channels) { <option value="@channel">@channel</option> }</InputSelect></div>
+                        <div class="field"><label for="platform">@T["Platform"]</label><InputText id="platform" @bind-Value="NewDraft.Platform" list="platforms" /><datalist id="platforms"><option value="windows"></option><option value="linux"></option></datalist></div>
+                        <div class="field"><label for="architecture">@T["Architecture"]</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
                     </div>
                     <div class="two-columns">
-                        <div class="field"><label for="display-version">Display version</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
-                        <div class="field"><label for="build">Build</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="0" required /></div>
+                        <div class="field"><label for="display-version">@T["Display version"]</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
+                        <div class="field"><label for="build">@T["Build"]</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="0" required /></div>
                     </div>
-                    <div class="field"><label for="release-notes">Release notes <span class="optional">optional</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
+                    <div class="field"><label for="release-notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
                     @if (draftError is not null) { <p class="form-error" role="alert">@draftError</p> }
-                    <button class="button button-primary" type="submit">Save draft</button>
+                    <button class="button button-primary" type="submit">@T["Save draft"]</button>
                 </EditForm>
             }
             @if (drafts.Count == 0)
             {
-                <p class="panel-empty">No drafts in this application.</p>
+                <p class="panel-empty">@T["No drafts in this application."]</p>
             }
             else
             {
@@ -58,7 +58,7 @@ else
                     {
                         <a class="draft-row" href="/admin/drafts/@draft.Id">
                             <span class="target-badge">@draft.Platform / @draft.Architecture</span>
-                            <span><strong>@draft.DisplayVersion</strong><small>@draft.ChannelId · build @draft.Build</small></span>
+                            <span><strong>@draft.DisplayVersion</strong><small>@draft.ChannelId · @T["build {0}", draft.Build]</small></span>
                             <span aria-hidden="true">→</span>
                         </a>
                     }
@@ -68,33 +68,33 @@ else
 
         <aside class="admin-side">
             <section class="panel">
-                <h2>Application</h2>
+                <h2>@T["Application"]</h2>
                 <EditForm Model="EditApp" FormName="edit-app" OnValidSubmit="UpdateAppAsync">
                     <input type="hidden" name="EditApp.ExpectedRevision" value="@EditApp.ExpectedRevision" />
-                    <div class="field"><label for="display-name">Display name</label><InputText id="display-name" @bind-Value="EditApp.DisplayName" /></div>
+                    <div class="field"><label for="display-name">@T["Display name"]</label><InputText id="display-name" @bind-Value="EditApp.DisplayName" /></div>
                     @if (appError is not null) { <p class="form-error" role="alert">@appError</p> }
-                    <button class="button button-secondary" type="submit">Save name</button>
+                    <button class="button button-secondary" type="submit">@T["Save name"]</button>
                 </EditForm>
                 <hr />
                 <form method="post" enctype="multipart/form-data" action="/admin/apps/@Uri.EscapeDataString(AppId)/logo">
                     <AntiforgeryToken />
                     <input type="hidden" name="revision" value="@app.Revision" />
                     <div class="field">
-                        <label for="logo">Application logo</label>
+                        <label for="logo">@T["Application logo"]</label>
                         <input id="logo" name="logo" type="file" accept="image/png" required />
-                        <small>PNG, up to 2 MiB and 2048 × 2048.</small>
+                        <small>@T["PNG, up to 2 MiB and 2048 × 2048."]</small>
                     </div>
-                    <button class="button button-secondary" type="submit">Upload logo</button>
+                    <button class="button button-secondary" type="submit">@T["Upload logo"]</button>
                 </form>
-                @if (LogoError is not null) { <p class="form-error" role="alert">@LogoError</p> }
+                @if (LogoError is not null) { <p class="form-error" role="alert">@ManagementFeedback.LocalizeLogoError(T, LogoError)</p> }
             </section>
             <section class="panel">
-                <h2>Channels</h2>
+                <h2>@T["Channels"]</h2>
                 <div class="tag-list">@foreach (var channel in app.Channels) { <span>@channel</span> }</div>
                 <EditForm Model="NewChannel" FormName="create-channel" OnValidSubmit="CreateChannelAsync">
-                    <div class="field"><label for="channel-id">New channel ID</label><InputText id="channel-id" @bind-Value="NewChannel.Id" placeholder="beta" /></div>
+                    <div class="field"><label for="channel-id">@T["New channel ID"]</label><InputText id="channel-id" @bind-Value="NewChannel.Id" placeholder="beta" /></div>
                     @if (channelError is not null) { <p class="form-error" role="alert">@channelError</p> }
-                    <button class="button button-secondary" type="submit">Add channel</button>
+                    <button class="button button-secondary" type="submit">@T["Add channel"]</button>
                 </EditForm>
             </section>
         </aside>
@@ -145,16 +145,16 @@ else
         {
             app = await Releases.GetAppAsync(AppId);
             EditApp.ExpectedRevision = app.Revision;
-            appError = $"The saved name is now '{app.DisplayName}'. Review your entry before saving again.";
+            appError = T["The saved name is now '{0}'. Review your entry before saving again.", app.DisplayName];
         }
-        catch (ManagementException ex) { appError = ex.Message; }
+        catch (ManagementException ex) { appError = ManagementFeedback.Localize(T, ex); }
     }
 
     private async Task CreateChannelAsync()
     {
         channelError = null;
         try { app = await Releases.CreateChannelAsync(AppId, new(NewChannel.Id)); NewChannel.Id = string.Empty; }
-        catch (ManagementException ex) { channelError = ex.Message; }
+        catch (ManagementException ex) { channelError = ManagementFeedback.Localize(T, ex); }
     }
 
     private async Task CreateDraftAsync()
@@ -164,14 +164,14 @@ else
         {
             if (NewDraft.Build is null)
             {
-                draftError = "Build is required.";
+                draftError = T["Build is required."];
                 return;
             }
             var created = await Releases.CreateDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture, NewDraft.DisplayVersion, NewDraft.Build.Value, NewDraft.ReleaseNotes));
             Navigation.NavigateTo($"/admin/drafts/{created.Id}");
         }
-        catch (ManagementConflictException ex) when (ex.ExistingReleaseId is not null) { draftError = $"{ex.Message} Existing release: {ex.ExistingReleaseId}"; }
-        catch (ManagementException ex) { draftError = ex.Message; }
+        catch (ManagementConflictException ex) when (ex.ExistingReleaseId is not null) { draftError = T["{0} Existing release: {1}", ManagementFeedback.Localize(T, ex), ex.ExistingReleaseId]; }
+        catch (ManagementException ex) { draftError = ManagementFeedback.Localize(T, ex); }
     }
 
     public sealed class EditAppModel

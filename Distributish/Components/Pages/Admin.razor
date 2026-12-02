@@ -3,67 +3,69 @@
 @using Distributish.Storage
 @inject ReleaseManagementService Releases
 
-<PageTitle>Manage · Distributish</PageTitle>
+<PageTitle>@T["Manage"] · Distributish</PageTitle>
 
 <header class="page-heading">
     <div>
-        <h1>Applications</h1>
-        <p>Create a project once, then shape its channels and releases.</p>
+        <h1>@T["Applications"]</h1>
+        <p>@T["Create a project once, then shape its channels and releases."]</p>
     </div>
-        <a class="button button-primary" href="/admin?create=true">New application</a>
+    <a class="button button-primary" href="/admin?create=true">@T["New application"]</a>
 </header>
 
 @if (Create)
 {
     <section class="panel form-panel">
-        <h2>Create an application</h2>
-        <p>The permanent ID is used by browser URLs and CI. A stable channel and deterministic logo are created automatically.</p>
+        <h2>@T["Create an application"]</h2>
+        <p>@T["The permanent ID is used by browser URLs and CI. A stable channel and deterministic logo are created automatically."]</p>
         <EditForm Model="NewApp" FormName="create-app" OnValidSubmit="CreateAppAsync">
             <DataAnnotationsValidator />
             <div class="two-columns">
                 <div class="field">
-                    <label for="app-id">Application ID</label>
+                    <label for="app-id">@T["Application ID"]</label>
                     <InputText id="app-id" @bind-Value="NewApp.Id" placeholder="demo" />
                 </div>
                 <div class="field">
-                    <label for="app-name">Display name</label>
+                    <label for="app-name">@T["Display name"]</label>
                     <InputText id="app-name" @bind-Value="NewApp.DisplayName" placeholder="Demo" />
                 </div>
             </div>
             @if (createError is not null) { <p class="form-error" role="alert">@createError</p> }
-            <button class="button button-primary" type="submit">Create application</button>
+            <button class="button button-primary" type="submit">@T["Create application"]</button>
         </EditForm>
     </section>
 }
 
 @if (loading)
 {
-    <p class="notice">Loading applications…</p>
+    <p class="notice">@T["Loading applications…"]</p>
 }
 else if (apps.Count == 0)
 {
     <section class="empty-panel">
         <span class="empty-icon" aria-hidden="true">+</span>
-        <h2>No applications yet</h2>
-        <p>Create the first application to begin a stable release track.</p>
+        <h2>@T["No applications yet"]</h2>
+        <p>@T["Create the first application to begin a stable release track."]</p>
     </section>
 }
 else
 {
-    <section class="app-grid" aria-label="Applications">
+    <section class="app-grid" aria-label="@T["Applications"]">
         @foreach (var app in apps)
         {
             <a class="app-card" href="/admin/apps/@Uri.EscapeDataString(app.Id)">
                 <img src="@app.LogoUrl" alt="" />
                 <div>
                     <h2>@app.DisplayName</h2>
-                    <p><code>@app.Id</code> · @app.Channels.Count channel@(app.Channels.Count == 1 ? "" : "s")</p>
+                    <p><code>@app.Id</code> · @T[app.Channels.Count == 1 ? "{0} channel" : "{0} channels", app.Channels.Count]</p>
                 </div>
                 <span aria-hidden="true">→</span>
             </a>
         }
     </section>
 }
+
+<AdminSiteSettings />
 
 @code {
     private IReadOnlyList<AppView> apps = [];
@@ -90,7 +92,7 @@ else
         }
         catch (ManagementException exception)
         {
-            createError = exception.Message;
+            createError = ManagementFeedback.Localize(T, exception);
         }
     }
 

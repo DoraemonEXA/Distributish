@@ -28,7 +28,7 @@ public sealed partial class ReleaseManagementService(
             .AsNoTracking()
             .Include(item => item.Channels)
             .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
-            ?? throw new ManagementNotFoundException($"App '{id}' was not found.");
+            ?? throw new ManagementNotFoundException("App '{0}' was not found.", id);
         return ToView(app);
     }
 
@@ -64,7 +64,7 @@ public sealed partial class ReleaseManagementService(
         }
         catch (Exception exception) when (IsUniqueConstraint(exception))
         {
-            throw new ManagementConflictException($"App '{id}' already exists.");
+            throw new ManagementConflictException("App '{0}' already exists.", [id]);
         }
         return ToView(app);
     }
@@ -104,7 +104,7 @@ public sealed partial class ReleaseManagementService(
                 .Where(app => app.Id == id)
                 .Select(app => new { app.Revision })
                 .SingleOrDefaultAsync(cancellationToken)
-                ?? throw new ManagementNotFoundException($"App '{id}' was not found.");
+                ?? throw new ManagementNotFoundException("App '{0}' was not found.", id);
             if (current.Revision != expectedRevision)
             {
                 throw new ManagementConflictException("The app changed before the logo was saved.", currentRevision: current.Revision);
@@ -148,7 +148,7 @@ public sealed partial class ReleaseManagementService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         if (!await db.Apps.AnyAsync(app => app.Id == appId, cancellationToken))
         {
-            throw new ManagementNotFoundException($"App '{appId}' was not found.");
+            throw new ManagementNotFoundException("App '{0}' was not found.", appId);
         }
         db.Channels.Add(new DistributionChannel
         {
@@ -162,7 +162,7 @@ public sealed partial class ReleaseManagementService(
         }
         catch (Exception exception) when (IsUniqueConstraint(exception))
         {
-            throw new ManagementConflictException($"Channel '{appId}/{channelId}' already exists.");
+            throw new ManagementConflictException("Channel '{0}' already exists.", [$"{appId}/{channelId}"]);
         }
         return await GetAppAsync(appId, cancellationToken);
     }
@@ -184,7 +184,7 @@ public sealed partial class ReleaseManagementService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var draft = await db.Releases.AsNoTracking()
             .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
-            ?? throw new ManagementNotFoundException($"Release '{id}' was not found.");
+            ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
         return ToView(draft);
     }
 
@@ -206,7 +206,7 @@ public sealed partial class ReleaseManagementService(
             channel => channel.AppId == appId && channel.Id == channelId,
             cancellationToken))
         {
-            throw new ManagementNotFoundException($"Channel '{appId}/{channelId}' was not found.");
+            throw new ManagementNotFoundException("Channel '{0}' was not found.", $"{appId}/{channelId}");
         }
 
         var release = new ReleaseDraft
@@ -320,7 +320,7 @@ public sealed partial class ReleaseManagementService(
         var exists = storageKey is not null || await db.Apps.AnyAsync(app => app.Id == appId, cancellationToken);
         if (!exists)
         {
-            throw new ManagementNotFoundException($"App '{appId}' was not found.");
+            throw new ManagementNotFoundException("App '{0}' was not found.", appId);
         }
         return await logoService.GetAsync(appId, storageKey, cancellationToken);
     }
@@ -337,10 +337,11 @@ public sealed partial class ReleaseManagementService(
             .SingleOrDefaultAsync(cancellationToken);
         if (revision is null)
         {
-            throw new ManagementNotFoundException($"App '{id}' was not found.");
+            throw new ManagementNotFoundException("App '{0}' was not found.", id);
         }
         throw new ManagementConflictException(
-            $"The app changed after revision {expectedRevision}.",
+            "The app changed after revision {0}.",
+            [expectedRevision],
             currentRevision: revision);
     }
 
@@ -356,10 +357,11 @@ public sealed partial class ReleaseManagementService(
             .SingleOrDefaultAsync(cancellationToken);
         if (current is null)
         {
-            throw new ManagementNotFoundException($"Release '{id}' was not found.");
+            throw new ManagementNotFoundException("Release '{0}' was not found.", id);
         }
         throw new ManagementConflictException(
-            $"The release changed after revision {expectedRevision}.",
+            "The release changed after revision {0}.",
+            [expectedRevision],
             currentRevision: current);
     }
 
@@ -387,7 +389,8 @@ public sealed partial class ReleaseManagementService(
         if (value is null || !IdentifierPattern().IsMatch(value))
         {
             throw new ManagementValidationException(
-                $"{name} must be 1-64 lowercase letters, numbers, or hyphens and cannot start or end with a hyphen.");
+                "{0} must be 1-64 lowercase letters, numbers, or hyphens and cannot start or end with a hyphen.",
+                name);
         }
         return value;
     }
@@ -397,7 +400,7 @@ public sealed partial class ReleaseManagementService(
         value = value?.Trim();
         if (string.IsNullOrEmpty(value) || value.Length > maxLength)
         {
-            throw new ManagementValidationException($"{name} must contain 1-{maxLength} characters.");
+            throw new ManagementValidationException("{0} must contain 1-{1} characters.", name, maxLength);
         }
         return value;
     }

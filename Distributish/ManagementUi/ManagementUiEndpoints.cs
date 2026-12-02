@@ -1,4 +1,5 @@
 using Distributish.Storage;
+using Distributish.Localization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Distributish.ManagementUi;
@@ -24,7 +25,7 @@ public static class ManagementUiEndpoints
                     }
                     catch (ManagementException exception)
                     {
-                        var error = Uri.EscapeDataString(exception.Message);
+                        var error = ManagementFeedback.GetLogoErrorCode(exception);
                         return Results.LocalRedirect($"/admin/apps/{Uri.EscapeDataString(appId)}?logoError={error}");
                     }
                 })

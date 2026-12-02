@@ -26,7 +26,8 @@ public sealed class LogoService(DataRootOptions options)
             if (width is < 1 or > MaxLogoDimension || height is < 1 or > MaxLogoDimension)
             {
                 throw new ManagementValidationException(
-                    $"Logo dimensions must be between 1 and {MaxLogoDimension} pixels.");
+                    "Logo dimensions must be between 1 and {0} pixels.",
+                    MaxLogoDimension);
             }
 
             _ = checked(width * height * 4);
@@ -40,7 +41,7 @@ public sealed class LogoService(DataRootOptions options)
         }
         catch (Exception exception)
         {
-            throw new ManagementValidationException($"Logo must be a valid PNG image: {exception.Message}");
+            throw new ManagementValidationException("Logo must be a valid PNG image: {0}", exception.Message);
         }
 
         var storageKey = $"{Guid.NewGuid():N}.png";
@@ -147,7 +148,7 @@ public sealed class LogoService(DataRootOptions options)
             total += read;
             if (total > maxBytes)
             {
-                throw new ManagementValidationException($"Logo must not exceed {maxBytes} bytes.");
+                throw new ManagementValidationException("Logo must not exceed {0} bytes.", maxBytes);
             }
             await output.WriteAsync(rented.AsMemory(0, read), cancellationToken);
         }
