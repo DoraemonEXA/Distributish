@@ -1,0 +1,434 @@
+using System.Text.RegularExpressions;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Distributish.Storage;
+
+public sealed partial class ReleaseManagementService(
+    IDbContextFactory<DistributishDbContext> dbFactory,
+    LogoService logoService,
+    TimeProvider timeProvider)
+{
+    public async Task<IReadOnlyList<AppView>> ListAppsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var apps = await db.Apps
+            .AsNoTracking()
+            .Include(app => app.Channels)
+            .OrderBy(app => app.Id)
+            .ToListAsync(cancellationToken);
+        return apps.Select(ToView).ToArray();
+    }
+
+    public async Task<AppView> GetAppAsync(string id, CancellationToken cancellationToken = default)
+    {
+        id = NormalizeIdentifier(id, "App ID");
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var app = await db.Apps
+            .AsNoTracking()
+            .Include(item => item.Channels)
+            .SingleOrDefaultAsync(item => item.Id == id, cancellationToken)
+            ?? throw new ManagementNotFoundException($"App '{id}' was not found.");
+        return ToView(app);
+    }
+
+    public async Task<AppView> CreateAppAsync(
+        CreateAppRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var id = NormalizeIdentifier(request.Id, "App ID");
+        var displayName = RequireText(request.DisplayName, "Display name", 160);
+        var now = timeProvider.GetUtcNow();
+        var app = new DistributionApp
+        {
+            Id = id,
+            DisplayName = displayName,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now,
+            Channels =
+            [
+                new DistributionChannel
+                {
+                    AppId = id,
+                    Id = "stable",
+                    CreatedAtUtc = now
+                }
+            ]
+        };
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        db.Apps.Add(app);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (IsUniqueConstraint(exception))
+        {
+            throw new ManagementConflictException($"App '{id}' already exists.");
+        }
+        return ToView(app);
+    }
+
+    public async Task<AppView> UpdateAppAsync(
+        string id,
+        UpdateAppRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        id = NormalizeIdentifier(id, "App ID");
+        var displayName = RequireText(request.DisplayName, "Display name", 160);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var updated = await db.Apps
+            .Where(app => app.Id == id && app.Revision == request.ExpectedRevision)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(app => app.DisplayName, displayName)
+                .SetProperty(app => app.Revision, app => app.Revision + 1)
+                .SetProperty(app => app.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                cancellationToken);
+        if (updated == 0)
+        {
+            await ThrowAppUpdateFailureAsync(id, request.ExpectedRevision, cancellationToken);
+        }
+        return await GetAppAsync(id, cancellationToken);
+    }
+
+    public async Task<AppView> SetLogoAsync(
+        string id,
+        Stream png,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        id = NormalizeIdentifier(id, "App ID");
+        await using (var readDb = await dbFactory.CreateDbContextAsync(cancellationToken))
+        {
+            var current = await readDb.Apps.AsNoTracking()
+                .Where(app => app.Id == id)
+                .Select(app => new { app.Revision })
+                .SingleOrDefaultAsync(cancellationToken)
+                ?? throw new ManagementNotFoundException($"App '{id}' was not found.");
+            if (current.Revision != expectedRevision)
+            {
+                throw new ManagementConflictException("The app changed before the logo was saved.", currentRevision: current.Revision);
+            }
+        }
+
+        var storageKey = await logoService.SaveValidatedPngAsync(png, cancellationToken);
+        try
+        {
+            await using var updateDb = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var updated = await updateDb.Apps
+                .Where(app => app.Id == id && app.Revision == expectedRevision)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(app => app.LogoStorageKey, storageKey)
+                    .SetProperty(app => app.Revision, app => app.Revision + 1)
+                    .SetProperty(app => app.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                    cancellationToken);
+            if (updated == 0)
+            {
+                await ThrowAppUpdateFailureAsync(id, expectedRevision, cancellationToken);
+            }
+        }
+        catch
+        {
+            logoService.DeleteIfPresent(storageKey);
+            throw;
+        }
+
+        // Keep the prior immutable file so a request that resolved the old key before
+        // the database update can still finish. Orphan cleanup belongs to maintenance.
+        return await GetAppAsync(id, cancellationToken);
+    }
+
+    public async Task<AppView> CreateChannelAsync(
+        string appId,
+        CreateChannelRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        appId = NormalizeIdentifier(appId, "App ID");
+        var channelId = NormalizeIdentifier(request.Id, "Channel ID");
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await db.Apps.AnyAsync(app => app.Id == appId, cancellationToken))
+        {
+            throw new ManagementNotFoundException($"App '{appId}' was not found.");
+        }
+        db.Channels.Add(new DistributionChannel
+        {
+            AppId = appId,
+            Id = channelId,
+            CreatedAtUtc = timeProvider.GetUtcNow()
+        });
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (IsUniqueConstraint(exception))
+        {
+            throw new ManagementConflictException($"Channel '{appId}/{channelId}' already exists.");
+        }
+        return await GetAppAsync(appId, cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<DraftView>> ListDraftsAsync(
+        string appId,
+        CancellationToken cancellationToken = default)
+    {
+        appId = NormalizeIdentifier(appId, "App ID");
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var drafts = await db.Releases.AsNoTracking()
+            .Where(release => release.AppId == appId && !release.IsDiscarded)
+            .ToListAsync(cancellationToken);
+        return drafts.OrderByDescending(release => release.UpdatedAtUtc).Select(ToView).ToArray();
+    }
+
+    public async Task<DraftView> GetDraftAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var draft = await db.Releases.AsNoTracking()
+            .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
+            ?? throw new ManagementNotFoundException($"Release '{id}' was not found.");
+        return ToView(draft);
+    }
+
+    public async Task<DraftView> CreateDraftAsync(
+        CreateDraftRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var appId = NormalizeIdentifier(request.AppId, "App ID");
+        var channelId = NormalizeIdentifier(request.ChannelId, "Channel ID");
+        var platform = NormalizeIdentifier(request.Platform, "Platform");
+        var architecture = NormalizeIdentifier(request.Architecture, "Architecture");
+        var displayVersion = RequireText(request.DisplayVersion, "Display version", 100);
+        ValidateBuild(request.Build);
+        var notes = ValidateNotes(request.ReleaseNotes);
+        var now = timeProvider.GetUtcNow();
+
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await db.Channels.AnyAsync(
+            channel => channel.AppId == appId && channel.Id == channelId,
+            cancellationToken))
+        {
+            throw new ManagementNotFoundException($"Channel '{appId}/{channelId}' was not found.");
+        }
+
+        var release = new ReleaseDraft
+        {
+            Id = Guid.NewGuid(),
+            AppId = appId,
+            ChannelId = channelId,
+            Platform = platform,
+            Architecture = architecture,
+            DisplayVersion = displayVersion,
+            Build = request.Build,
+            ReleaseNotes = notes,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        db.Releases.Add(release);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception exception) when (IsUniqueConstraint(exception))
+        {
+            db.ChangeTracker.Clear();
+            var existingId = await db.Releases.AsNoTracking()
+                .Where(item => item.AppId == appId
+                    && item.ChannelId == channelId
+                    && item.Platform == platform
+                    && item.Architecture == architecture
+                    && item.Build == request.Build
+                    && !item.IsDiscarded)
+                .Select(item => (Guid?)item.Id)
+                .SingleOrDefaultAsync(cancellationToken);
+            if (existingId is not null)
+            {
+                throw new ManagementConflictException(
+                    "An active package draft already exists for this target and build.",
+                    existingId);
+            }
+            throw;
+        }
+        return ToView(release);
+    }
+
+    public async Task<DraftView> UpdateDraftAsync(
+        Guid id,
+        UpdateDraftRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var displayVersion = RequireText(request.DisplayVersion, "Display version", 100);
+        ValidateBuild(request.Build);
+        var notes = ValidateNotes(request.ReleaseNotes);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        try
+        {
+            var updated = await db.Releases
+                .Where(release => release.Id == id
+                    && !release.IsDiscarded
+                    && release.Revision == request.ExpectedRevision)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(release => release.DisplayVersion, displayVersion)
+                    .SetProperty(release => release.Build, request.Build)
+                    .SetProperty(release => release.ReleaseNotes, notes)
+                    .SetProperty(release => release.Revision, release => release.Revision + 1)
+                    .SetProperty(release => release.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                    cancellationToken);
+            if (updated == 0)
+            {
+                await ThrowDraftUpdateFailureAsync(db, id, request.ExpectedRevision, cancellationToken);
+            }
+        }
+        catch (Exception exception) when (IsUniqueConstraint(exception))
+        {
+            var draft = await db.Releases.AsNoTracking()
+                .SingleOrDefaultAsync(release => release.Id == id, cancellationToken);
+            throw new ManagementConflictException(
+                "Another active package draft already uses this target and build.",
+                currentRevision: draft?.Revision);
+        }
+        return await GetDraftAsync(id, cancellationToken);
+    }
+
+    public async Task DiscardDraftAsync(
+        Guid id,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var discarded = await db.Releases
+            .Where(release => release.Id == id
+                && !release.IsDiscarded
+                && release.Revision == expectedRevision)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(release => release.IsDiscarded, true)
+                .SetProperty(release => release.Revision, release => release.Revision + 1)
+                .SetProperty(release => release.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                cancellationToken);
+        if (discarded == 0)
+        {
+            await ThrowDraftUpdateFailureAsync(db, id, expectedRevision, cancellationToken);
+        }
+    }
+
+    public async Task<LogoContent> GetLogoAsync(string appId, CancellationToken cancellationToken = default)
+    {
+        appId = NormalizeIdentifier(appId, "App ID");
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var storageKey = await db.Apps.AsNoTracking()
+            .Where(app => app.Id == appId)
+            .Select(app => app.LogoStorageKey)
+            .SingleOrDefaultAsync(cancellationToken);
+        var exists = storageKey is not null || await db.Apps.AnyAsync(app => app.Id == appId, cancellationToken);
+        if (!exists)
+        {
+            throw new ManagementNotFoundException($"App '{appId}' was not found.");
+        }
+        return await logoService.GetAsync(appId, storageKey, cancellationToken);
+    }
+
+    private async Task ThrowAppUpdateFailureAsync(
+        string id,
+        long expectedRevision,
+        CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var revision = await db.Apps.AsNoTracking()
+            .Where(app => app.Id == id)
+            .Select(app => (long?)app.Revision)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (revision is null)
+        {
+            throw new ManagementNotFoundException($"App '{id}' was not found.");
+        }
+        throw new ManagementConflictException(
+            $"The app changed after revision {expectedRevision}.",
+            currentRevision: revision);
+    }
+
+    private static async Task ThrowDraftUpdateFailureAsync(
+        DistributishDbContext db,
+        Guid id,
+        long expectedRevision,
+        CancellationToken cancellationToken)
+    {
+        var current = await db.Releases.AsNoTracking()
+            .Where(release => release.Id == id && !release.IsDiscarded)
+            .Select(release => (long?)release.Revision)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (current is null)
+        {
+            throw new ManagementNotFoundException($"Release '{id}' was not found.");
+        }
+        throw new ManagementConflictException(
+            $"The release changed after revision {expectedRevision}.",
+            currentRevision: current);
+    }
+
+    private static AppView ToView(DistributionApp app) => new(
+        app.Id,
+        app.DisplayName,
+        app.Revision,
+        $"/api/v1/manage/apps/{Uri.EscapeDataString(app.Id)}/logo",
+        app.Channels.Select(channel => channel.Id).OrderBy(id => id).ToArray());
+
+    private static DraftView ToView(ReleaseDraft release) => new(
+        release.Id,
+        release.AppId,
+        release.ChannelId,
+        release.Platform,
+        release.Architecture,
+        release.DisplayVersion,
+        release.Build,
+        release.ReleaseNotes,
+        release.Revision);
+
+    private static string NormalizeIdentifier(string? value, string name)
+    {
+        value = value?.Trim().ToLowerInvariant();
+        if (value is null || !IdentifierPattern().IsMatch(value))
+        {
+            throw new ManagementValidationException(
+                $"{name} must be 1-64 lowercase letters, numbers, or hyphens and cannot start or end with a hyphen.");
+        }
+        return value;
+    }
+
+    private static string RequireText(string? value, string name, int maxLength)
+    {
+        value = value?.Trim();
+        if (string.IsNullOrEmpty(value) || value.Length > maxLength)
+        {
+            throw new ManagementValidationException($"{name} must contain 1-{maxLength} characters.");
+        }
+        return value;
+    }
+
+    private static string ValidateNotes(string? notes)
+    {
+        notes ??= string.Empty;
+        if (notes.Length > 32_000)
+        {
+            throw new ManagementValidationException("Release notes must not exceed 32000 characters.");
+        }
+        return notes;
+    }
+
+    private static void ValidateBuild(long build)
+    {
+        if (build < 0)
+        {
+            throw new ManagementValidationException("Build must be a non-negative integer.");
+        }
+    }
+
+    private static bool IsUniqueConstraint(Exception exception)
+    {
+        if (exception is SqliteException { SqliteErrorCode: 19 } sqliteException)
+        {
+            return sqliteException.SqliteExtendedErrorCode is 1555 or 2067;
+        }
+        return exception.InnerException is not null && IsUniqueConstraint(exception.InnerException);
+    }
+
+    [GeneratedRegex("^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?$")]
+    private static partial Regex IdentifierPattern();
+}

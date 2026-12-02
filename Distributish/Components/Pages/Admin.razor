@@ -1,0 +1,104 @@
+@page "/admin"
+@attribute [Authorize]
+@using Distributish.Storage
+@inject ReleaseManagementService Releases
+
+<PageTitle>Manage · Distributish</PageTitle>
+
+<header class="page-heading">
+    <div>
+        <h1>Applications</h1>
+        <p>Create a project once, then shape its channels and releases.</p>
+    </div>
+        <a class="button button-primary" href="/admin?create=true">New application</a>
+</header>
+
+@if (Create)
+{
+    <section class="panel form-panel">
+        <h2>Create an application</h2>
+        <p>The permanent ID is used by browser URLs and CI. A stable channel and deterministic logo are created automatically.</p>
+        <EditForm Model="NewApp" FormName="create-app" OnValidSubmit="CreateAppAsync">
+            <DataAnnotationsValidator />
+            <div class="two-columns">
+                <div class="field">
+                    <label for="app-id">Application ID</label>
+                    <InputText id="app-id" @bind-Value="NewApp.Id" placeholder="demo" />
+                </div>
+                <div class="field">
+                    <label for="app-name">Display name</label>
+                    <InputText id="app-name" @bind-Value="NewApp.DisplayName" placeholder="Demo" />
+                </div>
+            </div>
+            @if (createError is not null) { <p class="form-error" role="alert">@createError</p> }
+            <button class="button button-primary" type="submit">Create application</button>
+        </EditForm>
+    </section>
+}
+
+@if (loading)
+{
+    <p class="notice">Loading applications…</p>
+}
+else if (apps.Count == 0)
+{
+    <section class="empty-panel">
+        <span class="empty-icon" aria-hidden="true">+</span>
+        <h2>No applications yet</h2>
+        <p>Create the first application to begin a stable release track.</p>
+    </section>
+}
+else
+{
+    <section class="app-grid" aria-label="Applications">
+        @foreach (var app in apps)
+        {
+            <a class="app-card" href="/admin/apps/@Uri.EscapeDataString(app.Id)">
+                <img src="@app.LogoUrl" alt="" />
+                <div>
+                    <h2>@app.DisplayName</h2>
+                    <p><code>@app.Id</code> · @app.Channels.Count channel@(app.Channels.Count == 1 ? "" : "s")</p>
+                </div>
+                <span aria-hidden="true">→</span>
+            </a>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<AppView> apps = [];
+    [SupplyParameterFromQuery] public bool Create { get; set; }
+    [SupplyParameterFromForm(FormName = "create-app", Name = "NewApp")] public NewAppModel? AppForm { get; set; }
+    private NewAppModel NewApp => AppForm ??= new();
+    private bool loading = true;
+    private string? createError;
+
+    protected override async Task OnInitializedAsync()
+    {
+        apps = await Releases.ListAppsAsync();
+        loading = false;
+    }
+
+    private async Task CreateAppAsync()
+    {
+        createError = null;
+        try
+        {
+            var created = await Releases.CreateAppAsync(new(NewApp.Id, NewApp.DisplayName));
+            apps = await Releases.ListAppsAsync();
+            Navigation.NavigateTo($"/admin/apps/{Uri.EscapeDataString(created.Id)}");
+        }
+        catch (ManagementException exception)
+        {
+            createError = exception.Message;
+        }
+    }
+
+    [Inject] private NavigationManager Navigation { get; set; } = default!;
+
+    public sealed class NewAppModel
+    {
+        public string Id { get; set; } = string.Empty;
+        public string DisplayName { get; set; } = string.Empty;
+    }
+}

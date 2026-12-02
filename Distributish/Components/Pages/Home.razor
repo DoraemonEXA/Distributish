@@ -1,7 +1,16 @@
-﻿@page "/"
+@page "/"
+@inject IWebHostEnvironment Environment
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Distributish</PageTitle>
 
-<h1>Hello, world!</h1>
-
-Welcome to your new app.
+<section class="home-intro">
+    <h1>Distributish</h1>
+    <p>Manage application channels and release drafts from this self-hosted server.</p>
+    <div class="button-row">
+        <a class="button button-primary" href="/admin">Open management</a>
+        @if (Environment.IsDevelopment())
+        {
+            <a class="button button-secondary" href="/openapi/v1.json">OpenAPI document</a>
+        }
+    </div>
+</section>

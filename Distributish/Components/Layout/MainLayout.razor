@@ -1,9 +1,31 @@
-﻿@inherits LayoutComponentBase
+@inherits LayoutComponentBase
 
-@Body
+<div class="site-shell">
+    <header class="site-header">
+        <a class="brand" href="/" aria-label="Distributish home">
+            <span class="brand-mark" aria-hidden="true">d</span>
+            <span>Distributish</span>
+        </a>
+        <nav aria-label="Primary navigation">
+            <a href="/">Home</a>
+            <AuthorizeView>
+                <Authorized>
+                    <a href="/admin">Manage</a>
+                    <form method="post" action="/admin/logout" class="nav-form">
+                        <AntiforgeryToken />
+                        <button type="submit" class="nav-button">Sign out</button>
+                    </form>
+                </Authorized>
+                <NotAuthorized>
+                    <a href="/admin/login">Admin</a>
+                </NotAuthorized>
+            </AuthorizeView>
+        </nav>
+    </header>
+    <main class="page-shell">@Body</main>
+</div>
 
 <div id="blazor-error-ui" data-nosnippet>
-    An unhandled error has occurred.
-    <a href="." class="reload">Reload</a>
-    <span class="dismiss">🗙</span>
+    Something went wrong. <a href="." class="reload">Reload</a>
+    <span class="dismiss">×</span>
 </div>

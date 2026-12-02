@@ -2,7 +2,7 @@
 
 Distributish 用于自托管游戏和应用的发布。发布者上传安装包、资源包和补丁，用户在应用商店页面查看 Logo、版本、更新日志并下载，客户端也可以通过 HTTP 查询适用的更新。
 
-**当前状态**：仓库是 .NET 10 Blazor Web App 骨架，首页显示 “Hello, world!”。下文记录已选定的架构。开发进度和验收步骤见 [MVP 开发清单](MVP.md)。
+**当前里程碑为 M1。** 管理员和 CI 可以创建应用、管理渠道、上传应用 Logo，并保存、编辑和丢弃安装包草稿。SQLite 和 Logo 文件保存在同一数据目录内。包文件上传从 M2 开始，商店发布和公开下载从 M3 开始。[MVP 开发清单](MVP.md)
 
 ## 本地运行
 
@@ -10,10 +10,39 @@ Distributish 用于自托管游戏和应用的发布。发布者上传安装包�
 
 ```powershell
 dotnet build Distributish.slnx
+dotnet test Distributish.slnx
 dotnet run --project Distributish --launch-profile http
 ```
 
-打开 `http://localhost:5126`。开发时可使用 `dotnet watch --project Distributish`。当前模板无需配置数据库或凭据。
+打开 `http://localhost:5126/admin` 进入管理页。开发时可使用 `dotnet watch --project Distributish`。未配置管理员 TOTP 和 CI 密钥时，公开页面仍可启动，管理访问关闭。
+
+### M1 管理认证配置
+
+在仓库根目录运行以下命令，然后用管理员的验证器应用扫描终端里的二维码。
+
+```sh
+dotnet run --project Distributish --launch-profile http -- init-admin-totp
+```
+
+在发布目录中使用 `dotnet Distributish.dll init-admin-totp`。请使用运行服务的系统账户，并沿用服务的 `Distributish__DataRoot`。首次运行会生成一个随机密钥，保存在数据目录下的 `secrets/admin-totp.secret`。如果已设置环境变量 `Distributish__AdminTotpSecret`，命令会直接为该密钥显示二维码。重复运行可显示同一密钥的二维码。二维码可以复制管理员凭据，请在私人终端中扫描。
+
+首次配对后启动或重启服务，打开 `/admin`，输入验证器中 `Distributish (admin)` 的 6 位验证码即可登录。CI 使用独立生成的高熵值 `Distributish__CiKey`，通过 HTTPS `Authorization: Bearer <key>` 调用管理 API。
+
+浏览器登录成功后取得固定 12 小时会话。使用 Cookie 调用管理写接口时，还要提交页面生成的防伪令牌，JSON 请求的请求头名称为 `RequestVerificationToken`。开发环境可通过本机 HTTP 调试；非开发环境的管理页面和管理 API 要求 HTTPS。
+
+### 通过 CI 创建草稿
+
+开发环境在 `/openapi/v1.json` 提供管理 API 的参数、响应和认证方式。下面的 PowerShell 示例使用当前会话配置的 CI 密钥，从空数据目录创建一个 Windows x64 草稿。
+
+```powershell
+$api = 'http://localhost:5126/api/v1/manage'
+$headers = @{ Authorization = "Bearer $env:Distributish__CiKey" }
+Invoke-RestMethod "$api/apps" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"demo","displayName":"Demo Studio"}'
+$draft = Invoke-RestMethod "$api/drafts" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"appId":"demo","channelId":"stable","platform":"windows","architecture":"x64","displayVersion":"1.2.0","build":120}'
+Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
+```
+
+对同一目标和 build 重试创建时，`409` 响应内的 `existingReleaseId` 可用于找回草稿。更新草稿时，将上次读取的 `revision` 作为 JSON 字段 `expectedRevision` 提交；丢弃草稿时，在 DELETE 请求的查询参数中传入该值。收到修订冲突后先读回最新内容。演示应用可在管理页上传[示例 Logo](docs/demo/demo-logo.png)，也可用 `PUT /api/v1/manage/apps/demo/logo?expectedRevision=<应用修订号>` 上传 `image/png` 原始字节。
 
 ## MVP 架构
 
@@ -24,12 +53,12 @@ dotnet run --project Distributish --launch-profile http
 | 页面和 API | 沿用现有 Web 项目。商店与管理页用 Blazor 静态服务器端渲染，管理页按需增加交互。Minimal API 提供发布和分发接口，与页面复用发布逻辑。通过 `Microsoft.AspNetCore.OpenApi` 生成 OpenAPI 3.1 文档。[ASP.NET Core 10 对 OpenAPI 的支持](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-10.0?view=aspnetcore-10.0#openapi-31-support) |
 | 元数据与文件 | EF Core 10 + SQLite 保存应用、版本、文件关联和发布状态。大文件流式写本地磁盘，数据库只记存储键、长度和 SHA-256。单实例、少量发布写入适合 SQLite，运维只需备份一个数据目录。[SQLite 适用场景](https://www.sqlite.org/whentouse.html) |
 | 断点传输 | 上传采用 tus 1.0，服务端用 tusdotnet 磁盘存储，浏览器用 tus-js-client 直接发 HTTP 请求，绕开 Blazor 交互连接。下载由 ASP.NET Core 文件结果启用 Range，并用强 ETag 标识不可变内容。[tus 协议](https://tus.io/protocols/resumable-upload) · [服务端](https://github.com/tusdotnet/tusdotnet) · [浏览器客户端](https://github.com/tus/tus-js-client) · [Range 支持](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.http.typedresults.physicalfile?view=aspnetcore-10.0) |
-| 管理权限 | 首版使用一个由部署环境提供的高熵发布密钥。管理员用它登录并取得有期限的 HttpOnly Cookie，浏览器写操作校验防伪令牌；CI 通过 HTTPS Bearer 头调用管理接口。匿名用户只能读取已发布内容。 |
+| 管理权限 | 部署时配对管理员的验证器应用。管理员输入其中的动态验证码（TOTP）完成无密码登录，取得固定 12 小时有效的 HttpOnly Cookie。浏览器写操作校验防伪令牌。CI 通过 HTTPS Bearer 头提交独立的高熵发布密钥。两种凭据可独立启用、轮换和停用。重置或停用 TOTP 配对会使已有管理员会话失效。匿名用户只能读取已发布内容。 |
 | 更新协议 | 各框架共用带版本号的 JSON Manifest。CI 或游戏构建工具生成补丁，平台登记格式、起点、终点及目标完整包。客户端只选自己能应用的格式，始终可以下载匹配的完整包。 |
 
 ## 一次发布的生命周期
 
-1. 管理员创建应用，指定渠道（如 `stable`）、展示版本、更新日志和目标平台。Release 从草稿开始。安装包用整数 `build` 比较版本，同一构建的资源用 `resource_version` 单独递增，`runtime_version` 标明资源兼容范围。
+1. 创建应用时自动创建 `stable` 渠道。应用可以上传一个供所有渠道、发布和发布目标共用的 PNG Logo；未上传时，服务以不可变的应用 ID 在本地确定性生成图案。管理员或 CI 在选定渠道中为一个平台和架构创建 Release 草稿，填写展示版本和整数 `build`，更新日志可以稍后补写。不同目标可以独立发布。安装包通过 `build` 比较新旧；M4 的资源更新另用 `resource_version` 区分同一构建的资源版本，用 `runtime_version` 标明资源兼容范围。[发布术语](GLOSSARY.md)
 2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。上传完成后，服务端计算哈希、核对长度并将文件移入最终目录。原始文件名仅用于展示和下载。Artifact 描述文件用途、平台和架构，Patch 记录两个确定版本之间的关系。
 3. 发布时检查所需完整包就绪，再一次性公开版本和文件。已发布的 URL 始终指向相同字节。下载页展示完整包，更新接口按渠道、平台及架构选择版本。
 4. 更新接口返回目标版本的 Manifest 和签名链接。客户端用预置公钥对清单原始字节验签，核对目标和版本，再按清单中的 SHA-256 校验文件。补丁不适用或应用失败时，从同一份清单取完整包。发布端选用 .NET 自带的 ECDSA P-256，客户端按约定的签名编码验签。[.NET 签名编码](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dsasignatureformat?view=net-10.0)
@@ -38,6 +67,10 @@ dotnet run --project Distributish --launch-profile http
 
 默认交付为框架依赖的发布目录。构建机运行 `dotnet publish Distributish/Distributish.csproj -c Release -o ./out`，目标机安装 ASP.NET Core Runtime 10，在发布目录中运行 `dotnet Distributish.dll`。参考部署由 Kestrel 直接提供 HTTPS，在宿主机配置监听地址和站点证书。Docker 可作为后续包装方式。[Kestrel 端点配置](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/endpoints?view=aspnetcore-10.0)
 
-MVP 将通过 `Distributish__DataRoot` 指定独立数据目录的绝对路径，例如 `D:\DistributishData`。把它放在程序发布目录与 `wwwroot` 之外，用于存放 SQLite、上传会话、最终文件和 Cookie 保护密钥。升级时复用这个目录。备份时停进程并复制整个数据目录，另行安全备份发布凭据与签名私钥。恢复后用原下载 URL 和 SHA-256 验证文件。
+从 M1 起，通过 `Distributish__DataRoot` 指定独立数据目录的绝对路径，例如 `D:\DistributishData`。开发环境未配置时，默认使用当前用户本地应用数据目录下的 `Distributish/dev`。首次启动时服务创建 SQLite 数据库，并在启动时自动应用待执行的迁移。配置的目录不可用时，启动失败，错误消息中给出该路径。
+
+把数据目录放在程序发布目录与 `wwwroot` 之外，用于存放 SQLite、上传的 Logo、上传会话、最终文件和 Cookie 保护密钥。升级时复用这个目录。备份时停进程并复制整个数据目录。使用配对命令生成的管理员密钥也在目录内，请限制备份的读取权限。通过环境变量提供的管理员密钥、CI 发布凭据与签名私钥需另行安全备份。恢复后用原下载 URL 和 SHA-256 验证文件。
+
+M1 更换应用 Logo 时保留旧 PNG，已开始读取旧文件的请求可以完成。备份目录会包含这些历史图片。
 
 带宽或磁盘成为瓶颈时再引入 S3/R2 直传与 CDN；需要多实例写入时再评估 PostgreSQL。Velopack、Expo、Electron、Tauri 等原生 Feed，TUF 和商店信息同步列入 MVP 之后。各框架在首版可自行接入通用 HTTP 接口，原生更新器兼容性需分别实测。
