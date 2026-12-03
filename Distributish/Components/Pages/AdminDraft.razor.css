@@ -1,3 +1,27 @@
+.app-crumb { display: inline-flex; align-items: center; gap: .4rem; }
+.app-crumb img { width: 1.5rem; height: 1.5rem; border-radius: .3rem; object-fit: cover; }
+.editor-heading {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 1rem;
+    padding: clamp(1rem, 3vw, 2rem);
+    border: 1px solid var(--release-line);
+    border-radius: 1rem;
+    background: linear-gradient(115deg, var(--release-wash) 45%, var(--surface));
+    overflow-wrap: anywhere;
+}
+.editor-heading h1 { margin: 0; font-size: clamp(1.65rem, 4vw, 3rem); color: var(--release-dark); }
+.editor-heading p { margin: .4rem 0 0; color: var(--muted); }
+.editor-heading .status-badge { color: var(--release-dark); background: var(--release-icon-light); }
+.publish-panel { border-color: var(--release-line); background: linear-gradient(140deg, var(--surface), var(--release-wash)); }
+.upload-panel progress, .installer-choice input { accent-color: var(--release-accent); }
+@media (max-width: 540px) {
+    .editor-heading { grid-template-columns: auto minmax(0, 1fr); gap: .6rem .75rem; }
+    .editor-heading .status-badge { grid-column: 2; }
+}
+
 .resource-selection {
     margin-block: 1rem;
     overflow-wrap: anywhere;

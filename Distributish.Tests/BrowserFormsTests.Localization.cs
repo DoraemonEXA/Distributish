@@ -9,6 +9,30 @@ namespace Distributish.Tests;
 
 public sealed partial class BrowserFormsTests
 {
+    [Theory]
+    [InlineData("en", "Resource version is required.")]
+    [InlineData("zh-CN", "请填写资源版本。")]
+    public async Task MissingResourceVersionKeepsTheResourceFormAndItsRuntime(string language, string message)
+    {
+        await using var host = new ManagementHost(root, CiKey);
+        using var browser = host.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost") });
+        browser.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", CiKey);
+        browser.DefaultRequestHeaders.AcceptLanguage.ParseAdd(language);
+        using var app = await browser.PostAsJsonAsync("/api/v1/manage/apps", new CreateAppRequest("demo", "Demo"));
+        app.EnsureSuccessStatusCode();
+
+        const string path = "/admin/apps/demo?resource=true";
+        var form = await ReadPage(browser, path);
+        using var result = await PostForm(browser, path, form, "create-draft", new()
+        {
+            ["NewDraft.Runtime"] = "game-runtime"
+        });
+        var html = WebUtility.HtmlDecode(await result.Content.ReadAsStringAsync());
+        Assert.Contains(message, html);
+        Assert.Contains("game-runtime", InputFor(html, "NewDraft.Runtime"));
+        Assert.DoesNotContain("NewDraft.DisplayVersion", html);
+    }
+
     [Fact]
     public async Task ChineseBrowserValidationDoesNotChangeEnglishApiErrors()
     {

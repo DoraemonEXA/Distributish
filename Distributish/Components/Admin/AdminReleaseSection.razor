@@ -1,0 +1,99 @@
+@using Distributish.Components.Pages
+@using Distributish.Storage
+
+<section id="@SectionId" class="release-section" data-release-kind="@(IsResource ? "resource" : "build")" aria-labelledby="@(SectionId)-heading">
+    <header class="release-heading">
+        <div class="release-identity">
+            <ReleaseTypeIcon IsResource="@IsResource" />
+            <h2 id="@(SectionId)-heading">@T[IsResource ? "Resources" : "App builds"]</h2>
+        </div>
+        @if (NewDraft is null)
+        {
+            <a class="button release-button" href="@(AppUrl)?@(IsResource ? "resource" : "create")=true#@SectionId">
+                <span class="add-icon" aria-hidden="true">+</span>@T[IsResource ? "New resource release" : "New app build"]
+            </a>
+        }
+        else
+        {
+            <a class="close-form" href="@AppUrl#@SectionId">@T["Close form"]</a>
+        }
+    </header>
+
+    <div class="section-body">
+        @if (NewDraft is not null)
+        {
+            <div class="create-panel">
+                <h3>@T[IsResource ? "New resource release" : "New app build"]</h3>
+                <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="OnCreate">
+                    <div class="two-columns">
+                        @if (!IsResource)
+                        {
+                            <div class="field"><label for="display-version">@T["Display version"]</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
+                        }
+                        <div class="field"><label for="build">@T[IsResource ? "Resource version" : "Build"]</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="@(IsResource ? 1 : 0)" required /></div>
+                        @if (IsResource)
+                        {
+                            <div class="field"><label for="runtime">@T["Runtime"]</label><InputText id="runtime" @bind-Value="NewDraft.Runtime" required /></div>
+                        }
+                    </div>
+                    <div class="three-columns">
+                        <div class="field"><label for="channel">@T["Channel"]</label><InputSelect id="channel" @bind-Value="NewDraft.ChannelId">@foreach (var channel in App.Channels) { <option value="@channel">@channel</option> }</InputSelect></div>
+                        <div class="field"><label for="platform">@T["Platform"]</label><InputText id="platform" @bind-Value="NewDraft.Platform" list="platforms" /><datalist id="platforms"><option value="windows"></option><option value="linux"></option></datalist></div>
+                        <div class="field"><label for="architecture">@T["Architecture"]</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
+                    </div>
+                    <div class="field"><label for="release-notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
+                    @if (Error is not null) { <p class="form-error" role="alert">@Error</p> }
+                    <button class="button release-button" type="submit">@T[IsResource ? "Save resource draft" : "Save app build draft"]</button>
+                </EditForm>
+            </div>
+        }
+
+        @if (!Drafts.Any() && Published.Count == 0)
+        {
+            <p class="empty">@T[IsResource ? "No resource releases yet." : "No app builds yet."]</p>
+        }
+        else
+        {
+            <h3>@T["Drafts"]</h3>
+            @if (!Drafts.Any())
+            {
+                <p class="empty">@T[IsResource ? "No resource drafts." : "No app build drafts."]</p>
+            }
+            @foreach (var draft in Drafts)
+            {
+                <AdminReleaseRow Href="@($"/admin/drafts/{draft.Id}")" DisplayVersion="@draft.DisplayVersion" Build="@draft.Build"
+                                 ResourceVersion="@draft.ResourceVersion" Runtime="@draft.RuntimeVersion" Channel="@draft.ChannelId"
+                                 Platform="@draft.Platform" Architecture="@draft.Architecture" />
+            }
+            <div class="published-heading">
+                <h3>@T["Published releases"]</h3>
+                @if (!IsResource && Published.Count > 0)
+                {
+                    <a href="@($"/apps/{Uri.EscapeDataString(App.Id)}")">@T["Open store page"] <span aria-hidden="true">→</span></a>
+                }
+            </div>
+            @if (Published.Count == 0)
+            {
+                <p class="empty">@T[IsResource ? "No published resources." : "No published app builds."]</p>
+            }
+            @foreach (var release in Published)
+            {
+                <AdminReleaseRow Href="@release.ReleaseUrl" DisplayVersion="@release.DisplayVersion" Build="@release.Build"
+                                 ResourceVersion="@release.ResourceVersion" Runtime="@release.RuntimeVersion" Channel="@release.ChannelId"
+                                 Platform="@release.Platform" Architecture="@release.Architecture" PublishedAt="@release.PublishedAtUtc" />
+            }
+        }
+    </div>
+</section>
+
+@code {
+    [Parameter, EditorRequired] public AppView App { get; set; } = default!;
+    [Parameter] public bool IsResource { get; set; }
+    [Parameter, EditorRequired] public IEnumerable<DraftView> Drafts { get; set; } = [];
+    [Parameter, EditorRequired] public IReadOnlyList<PublishedReleaseView> Published { get; set; } = [];
+    [Parameter] public AdminApp.NewDraftModel? NewDraft { get; set; }
+    [Parameter] public EventCallback<EditContext> OnCreate { get; set; }
+    [Parameter] public string? Error { get; set; }
+    private string AppUrl => $"/admin/apps/{Uri.EscapeDataString(App.Id)}";
+    private string SectionId => IsResource ? "resources" : "app-builds";
+}

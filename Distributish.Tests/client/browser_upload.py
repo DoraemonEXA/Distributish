@@ -6,6 +6,7 @@ import time
 
 import pyxdelta
 from playwright.sync_api import expect, sync_playwright
+from browser_release_sections import check_release_sections
 from verify_update import digest
 
 
@@ -97,6 +98,7 @@ def check_publisher(ci, work, target, installers, source, secret):
         expect(chooser).to_contain_text("(1)")
         publish.click()
         page.wait_for_url("**/admin/apps/demo")
+        check_release_sections(page, ci, source)
         assert page.goto(ci.base + "/m4-unknown-route").status == 404
         browser.close()
     print("Edge: resumed the same patch at 8 MiB, retained the full artifact, verified both languages at 390px, recovered from a publish conflict and checked 404.")

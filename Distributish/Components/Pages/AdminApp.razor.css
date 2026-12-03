@@ -1,22 +1,5 @@
-.section-heading {
-    margin-block-end: 1rem;
-    flex-wrap: wrap;
-}
-
-.section-heading h2 {
-    margin-block-end: 0;
-}
-
-.published-heading {
-    margin-block-start: 2.5rem;
-    padding-block-start: 1.5rem;
-    border-block-start: 1px solid var(--line);
-}
-
-.admin-main > .draft-list {
-    margin-bottom: 0;
-}
-
-.admin-main > .published-list {
-    margin-bottom: -1rem;
+.release-sections {
+    display: grid;
+    gap: 1.25rem;
+    min-width: 0;
 }

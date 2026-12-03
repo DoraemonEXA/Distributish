@@ -26,79 +26,12 @@ else
     </header>
 
     <div class="admin-columns">
-        <section class="panel admin-main">
-            <div class="section-heading">
-                <h2>@T["Drafts"]</h2>
-                <a class="button button-secondary" href="/admin/apps/@Uri.EscapeDataString(AppId)?resource=true">@T["New resource release"]</a>
-                <a class="button button-primary" href="/admin/apps/@Uri.EscapeDataString(AppId)?create=true">@T["New draft"]</a>
-            </div>
-            @if (Create || Resource)
-            {
-                <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="CreateDraftAsync" class="inset-form">
-                    <div class="three-columns">
-                        <div class="field"><label for="channel">@T["Channel"]</label><InputSelect id="channel" @bind-Value="NewDraft.ChannelId">@foreach (var channel in app.Channels) { <option value="@channel">@channel</option> }</InputSelect></div>
-                        <div class="field"><label for="platform">@T["Platform"]</label><InputText id="platform" @bind-Value="NewDraft.Platform" list="platforms" /><datalist id="platforms"><option value="windows"></option><option value="linux"></option></datalist></div>
-                        <div class="field"><label for="architecture">@T["Architecture"]</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
-                    </div>
-                    <div class="two-columns">
-                        @if (Resource)
-                        {
-                            <div class="field"><label for="runtime">@T["Runtime"]</label><InputText id="runtime" @bind-Value="NewDraft.Runtime" required /></div>
-                        }
-                        else
-                        {
-                            <div class="field"><label for="display-version">@T["Display version"]</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
-                        }
-                        <div class="field"><label for="build">@T[Resource ? "Resource version" : "Build"]</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="@(Resource ? 1 : 0)" required /></div>
-                    </div>
-                    <div class="field"><label for="release-notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
-                    @if (draftError is not null) { <p class="form-error" role="alert">@draftError</p> }
-                    <button class="button button-primary" type="submit">@T["Save draft"]</button>
-                </EditForm>
-            }
-            @if (drafts.Count == 0)
-            {
-                <p class="panel-empty">@T["No drafts in this application."]</p>
-            }
-            else
-            {
-                <div class="draft-list">
-                    @foreach (var draft in drafts)
-                    {
-                        <a class="draft-row" href="/admin/drafts/@draft.Id">
-                            <span class="target-badge">@draft.Platform / @draft.Architecture</span>
-                            <span><strong>@draft.DisplayVersion</strong><small>@draft.ChannelId · @(draft.ResourceVersion == null ? T["build {0}", draft.Build] : T["Resource {0}", draft.ResourceVersion])</small></span>
-                            <span aria-hidden="true">→</span>
-                        </a>
-                    }
-                </div>
-            }
-
-            <div class="section-heading published-heading">
-                <h2>@T["Published releases"]</h2>
-                @if (publishedReleases.Count > 0)
-                {
-                    <a class="text-link" href="/apps/@Uri.EscapeDataString(AppId)">@T["Open store page"] <span aria-hidden="true">→</span></a>
-                }
-            </div>
-            @if (publishedReleases.Count == 0)
-            {
-                <p class="panel-empty">@T["No releases from this application have been published."]</p>
-            }
-            else
-            {
-                <div class="draft-list published-list">
-                    @foreach (var release in publishedReleases)
-                    {
-                        <a class="draft-row" href="@release.ReleaseUrl">
-                            <span class="target-badge">@release.Platform / @release.Architecture</span>
-                            <span><strong>@release.DisplayVersion</strong><small>@release.ChannelId · @(release.ResourceVersion == null ? T["build {0}", release.Build] : T["Resource {0}", release.ResourceVersion]) · @release.PublishedAtUtc.ToLocalTime().ToString("g")</small></span>
-                            <span class="status-badge">@T["Published"]</span>
-                        </a>
-                    }
-                </div>
-            }
-        </section>
+        <div class="release-sections">
+            <AdminReleaseSection App="@app" Drafts="@drafts.Where(d => d.ResourceVersion is null)" Published="@publishedBuilds"
+                                 NewDraft="@(Create && !Resource ? NewDraft : null)" OnCreate="CreateDraftAsync" Error="@draftError" />
+            <AdminReleaseSection App="@app" IsResource="true" Drafts="@drafts.Where(d => d.ResourceVersion is not null)" Published="@publishedResources"
+                                 NewDraft="@(Resource ? NewDraft : null)" OnCreate="CreateDraftAsync" Error="@draftError" />
+        </div>
 
         <aside class="admin-side">
             <section class="panel">
@@ -149,7 +82,8 @@ else
     private AppView? app;
     private bool notFound;
     private IReadOnlyList<DraftView> drafts = [];
-    private IReadOnlyList<PublishedReleaseView> publishedReleases = [];
+    private IReadOnlyList<PublishedReleaseView> publishedBuilds = [];
+    private IReadOnlyList<PublishedReleaseView> publishedResources = [];
     private string? appError, channelError, draftError;
 
     protected override async Task OnParametersSetAsync()
@@ -158,7 +92,8 @@ else
         {
             app = await Releases.GetAppAsync(AppId);
             drafts = await Releases.ListDraftsAsync(AppId);
-            publishedReleases = [.. (await Storefront.GetAppAsync(AppId))?.Releases ?? [], .. await Releases.PublishedResourcesAsync(AppId)];
+            publishedBuilds = (await Storefront.GetAppAsync(AppId))?.Releases ?? [];
+            publishedResources = await Releases.PublishedResourcesAsync(AppId);
         }
         catch (ManagementException error) when (error is ManagementNotFoundException or ManagementValidationException)
         {
@@ -201,7 +136,7 @@ else
         {
             if (NewDraft.Build is null)
             {
-                draftError = T["Build is required."];
+                draftError = T[Resource ? "Resource version is required." : "Build is required."];
                 return;
             }
             var created = Resource

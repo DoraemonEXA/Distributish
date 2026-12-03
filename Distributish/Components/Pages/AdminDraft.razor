@@ -6,7 +6,7 @@
 @inject StorefrontService Storefront
 @inject NavigationManager Navigation
 
-<PageTitle>@(draft?.DisplayVersion ?? T["Draft"]) · Distributish</PageTitle>
+<PageTitle>@DraftTitle · Distributish</PageTitle>
 
 @if (notFound)
 {
@@ -20,19 +20,20 @@ else
 {
     <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
         <a href="/admin">@T["Applications"]</a><span>/</span>
-        <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@application.DisplayName</a><span>/</span>
-        <span>@draft.DisplayVersion</span>
+        <span class="app-crumb"><img src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
+            <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@application.DisplayName</a></span><span>/</span>
+        <span>@DraftTitle</span>
     </nav>
-    <header class="app-heading">
-        <img class="app-logo-large" src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
+    <header class="editor-heading" data-release-kind="@ReleaseKind">
+        <ReleaseTypeIcon IsResource="@IsResource" />
         <div>
-            <h1>@draft.DisplayVersion</h1>
-            <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · @(IsResource ? T["Resource {0}", draft.ResourceVersion!] : T["build {0}", draft.Build]) @draft.RuntimeVersion</p>
+            <h1>@DraftTitle</h1>
+            <p>@(IsResource ? T["Runtime {0}", draft.RuntimeVersion] : T["build {0}", draft.Build]) · @draft.ChannelId · @draft.Platform / @draft.Architecture</p>
         </div>
         <span class="status-badge">@T["Draft"]</span>
     </header>
 
-    <section class="panel upload-panel"
+    <section class="panel upload-panel" data-release-kind="@ReleaseKind"
              id="package-upload"
              data-draft-id="@DraftId"
              data-build="@draft.Build"
@@ -117,7 +118,7 @@ else
 
     @if (IsResource)
     {
-        <section class="panel resource-selection">
+        <section class="panel resource-selection" data-release-kind="@ReleaseKind">
             <h2>@T["Compatible installers"]</h2>
             @if (draft.CurrentArtifact is null)
             {
@@ -154,10 +155,10 @@ else
             }
         </section>
     }
-    <section class="panel publish-panel">
+    <section class="panel publish-panel" data-release-kind="@ReleaseKind">
         <div class="section-heading">
             <div>
-                <h2>@T["Publish release"]</h2>
+                <h2>@T[IsResource ? "Publish resource pack" : "Publish app build"]</h2>
                 <p>@T[IsResource ? "Review the resource files and compatible installers before publishing." : "Review this release and its installer. Publishing makes them public and cannot be undone."]</p>
             </div>
         </div>
@@ -181,9 +182,9 @@ else
         </EditForm>
     </section>
 
-    <div class="draft-editor">
+    <div class="draft-editor" data-release-kind="@ReleaseKind">
         <section class="panel">
-            <h2>@T["Edit release"]</h2>
+            <h2>@T[IsResource ? "Edit resource pack" : "Edit app build"]</h2>
             @if (currentAfterConflict is not null)
             {
                 <div class="conflict-panel" role="alert">
@@ -240,6 +241,9 @@ else
     private PublishDraftModel Publish => PublishFormModel ??= new();
     private DraftView? draft;
     private bool IsResource => draft?.ResourceVersion is not null;
+    private string ReleaseKind => IsResource ? "resource" : "build";
+    private string DraftTitle => draft is null ? T["Draft"] : IsResource
+        ? T["Resource pack {0}", draft.ResourceVersion] : T["App build {0}", draft.DisplayVersion];
     private IReadOnlyList<InstallerOption> eligible = [];
     private string? selectionError;
     [SupplyParameterFromForm(FormName = "resource-selection", Name = "Selection")]
@@ -292,7 +296,7 @@ else
         editError = null;
         if (Edit.Build is not long build)
         {
-            editError = T[IsResource ? "Resource version must be positive." : "Build is required."];
+            editError = T[IsResource ? "Resource version is required." : "Build is required."];
             return;
         }
         try
@@ -345,7 +349,8 @@ else
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
             Publish.ExpectedRevision = draft.Revision;
-            discardError = T["{0} Review the current target and build, then confirm again.", ManagementFeedback.Localize(T, exception)];
+            discardError = T[IsResource ? "{0} Review the current target and resource version, then confirm again."
+                : "{0} Review the current target and build, then confirm again.", ManagementFeedback.Localize(T, exception)];
         }
         catch (ManagementException exception) { discardError = ManagementFeedback.Localize(T, exception); }
     }

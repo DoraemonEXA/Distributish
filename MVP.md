@@ -149,9 +149,3 @@ dotnet test Distributish.slnx -c Release
 python -m pip install requests cryptography pyxdelta playwright
 python Distributish.Tests/client/acceptance.py --browser
 ```
-
-## M5 · 运维能在新目录部署和恢复
-
-- [ ] 在仅安装 ASP.NET Core Runtime 10 的测试主机上运行 Release 发布目录，配置 HTTPS、独立数据目录、CI 发布密钥与签名密钥，并配对管理员 TOTP 验证器。通过部署入口完成一次登录、断点上传、发布和匿名 Range 下载。
-- [ ] 停机备份数据目录，在空目录还原，使用原签名密钥和凭据启动。确认原渠道、版本和下载 URL 可用，文件哈希一致；再发布一个新版本，原公钥能验证其清单。
-- [ ] 将验证结果和实际配置写回 README。从干净检出执行 `dotnet build Distributish.slnx` 和 `dotnet test Distributish.slnx`，确认集成测试被发现并通过。测试应覆盖发布权限、断点传输、版本隔离、签名和回退。

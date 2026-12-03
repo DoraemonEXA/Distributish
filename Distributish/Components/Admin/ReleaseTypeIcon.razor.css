@@ -1,0 +1,7 @@
+.release-icon {
+    display: block;
+    flex: none;
+    width: var(--release-icon-size, 48px);
+    height: var(--release-icon-size, 48px);
+    color: var(--release-accent);
+}

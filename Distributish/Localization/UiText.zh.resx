@@ -300,4 +300,28 @@
     <data name="The release does not have a ready resource pack." xml:space="preserve"><value>此发布尚无就绪的完整资源包。</value></data>
     <data name="The ready resource pack is unavailable." xml:space="preserve"><value>已就绪的完整资源包不可用。</value></data>
     <data name="Your typed values are preserved below. The saved resource version is {0}." xml:space="preserve"><value>下方保留了你输入的内容。当前已保存的资源版本为 {0}。</value></data>
+    <data name="App builds" xml:space="preserve"><value>应用构建</value></data>
+    <data name="Resources" xml:space="preserve"><value>资源</value></data>
+    <data name="New app build" xml:space="preserve"><value>新建应用构建</value></data>
+    <data name="Close form" xml:space="preserve"><value>关闭表单</value></data>
+    <data name="Save app build draft" xml:space="preserve"><value>保存构建草稿</value></data>
+    <data name="Save resource draft" xml:space="preserve"><value>保存资源草稿</value></data>
+    <data name="App build {0}" xml:space="preserve"><value>应用构建 {0}</value></data>
+    <data name="Resource pack {0}" xml:space="preserve"><value>资源包 {0}</value></data>
+    <data name="Runtime {0}" xml:space="preserve"><value>运行时 {0}</value></data>
+    <data name="Edit draft" xml:space="preserve"><value>编辑草稿</value></data>
+    <data name="View release" xml:space="preserve"><value>查看发布页</value></data>
+    <data name="View manifest" xml:space="preserve"><value>查看清单</value></data>
+    <data name="No resource releases yet." xml:space="preserve"><value>暂无资源发布。</value></data>
+    <data name="No app builds yet." xml:space="preserve"><value>暂无应用构建。</value></data>
+    <data name="No resource drafts." xml:space="preserve"><value>暂无资源草稿。</value></data>
+    <data name="No app build drafts." xml:space="preserve"><value>暂无构建草稿。</value></data>
+    <data name="No published resources." xml:space="preserve"><value>暂无已发布的资源包。</value></data>
+    <data name="No published app builds." xml:space="preserve"><value>暂无已发布的应用构建。</value></data>
+    <data name="Publish resource pack" xml:space="preserve"><value>发布资源包</value></data>
+    <data name="Publish app build" xml:space="preserve"><value>发布应用构建</value></data>
+    <data name="Edit resource pack" xml:space="preserve"><value>编辑资源包</value></data>
+    <data name="Edit app build" xml:space="preserve"><value>编辑应用构建</value></data>
+    <data name="Resource version is required." xml:space="preserve"><value>请填写资源版本。</value></data>
+    <data name="{0} Review the current target and resource version, then confirm again." xml:space="preserve"><value>{0} 请核对当前发布目标和资源版本，再次确认。</value></data>
 </root>

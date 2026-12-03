@@ -1,0 +1,31 @@
+<a class="release-row" href="@Href">
+    <span class="row-icon"><ReleaseTypeIcon IsResource="@(ResourceVersion.HasValue)" /></span>
+    <span class="row-content">
+        <strong>@(ResourceVersion.HasValue ? T["Resource pack {0}", ResourceVersion] : T["App build {0}", DisplayVersion])</strong>
+        <span class="row-meta">
+            <span>@(ResourceVersion.HasValue ? T["Runtime {0}", Runtime] : T["build {0}", Build])</span>
+            <span>@Channel</span>
+            <span>@Platform / @Architecture</span>
+            @if (PublishedAt is { } date)
+            {
+                <time datetime="@date.ToString("O")">@date.ToLocalTime().ToString("g")</time>
+            }
+        </span>
+    </span>
+    <span class="row-action">
+        @(PublishedAt is null ? T["Edit draft"] : ResourceVersion.HasValue ? T["View manifest"] : T["View release"])
+        <span aria-hidden="true">→</span>
+    </span>
+</a>
+
+@code {
+    [Parameter, EditorRequired] public string Href { get; set; } = default!;
+    [Parameter, EditorRequired] public string DisplayVersion { get; set; } = default!;
+    [Parameter] public long Build { get; set; }
+    [Parameter] public long? ResourceVersion { get; set; }
+    [Parameter] public string? Runtime { get; set; }
+    [Parameter, EditorRequired] public string Channel { get; set; } = default!;
+    [Parameter, EditorRequired] public string Platform { get; set; } = default!;
+    [Parameter, EditorRequired] public string Architecture { get; set; } = default!;
+    [Parameter] public DateTimeOffset? PublishedAt { get; set; }
+}

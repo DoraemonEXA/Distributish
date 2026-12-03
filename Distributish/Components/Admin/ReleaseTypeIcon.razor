@@ -1,0 +1,25 @@
+<svg class="release-icon" viewBox="0 0 48 48" fill="none" aria-hidden="true" focusable="false">
+    @if (IsResource)
+    {
+        <g stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+            <path d="m4 29 20 10 20-10v4L24 44 4 33z" fill="currentColor" />
+            <path d="m4 21 20 10 20-10v4L24 36 4 25z" fill="var(--release-icon-light)" />
+            <path d="M4 15 24 4l20 11-20 11z" fill="var(--release-icon-light)" />
+            <path d="m13 15 11-6 11 6-11 6z" fill="currentColor" stroke="none" />
+        </g>
+    }
+    else
+    {
+        <g stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round">
+            <path d="m5 14 19-9 19 9-19 10z" fill="var(--release-icon-light)" />
+            <path d="m5 14 19 10v20L5 34z" fill="currentColor" />
+            <path d="m24 24 19-10v20L24 44z" fill="var(--release-icon-light)" />
+            <path d="m14 10 19 9" />
+            <path d="M15 23v10m-4-6 4 6 4-2" stroke="white" stroke-width="2.6" />
+        </g>
+    }
+</svg>
+
+@code {
+    [Parameter] public bool IsResource { get; set; }
+}
