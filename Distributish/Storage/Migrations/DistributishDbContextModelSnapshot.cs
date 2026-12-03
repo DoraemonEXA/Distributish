@@ -68,6 +68,30 @@ namespace Distributish.Storage.Migrations
                     b.ToTable("Channels", (string)null);
                 });
 
+            modelBuilder.Entity("Distributish.Storage.PublishedInstallerTarget", b =>
+                {
+                    b.Property<string>("AppId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ChannelId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Platform")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Architecture")
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("HighestBuild")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("AppId", "ChannelId", "Platform", "Architecture");
+
+                    b.ToTable("PublishedInstallerTargets");
+                });
+
             modelBuilder.Entity("Distributish.Storage.ReleaseArtifact", b =>
                 {
                     b.Property<Guid>("Id")
@@ -166,6 +190,9 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("PublicationOrder")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateTimeOffset?>("PublishedAtUtc")
                         .HasColumnType("TEXT");
 
@@ -182,6 +209,13 @@ namespace Distributish.Storage.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IsDiscarded", "Id")
+                        .HasFilter("\"PublishedAtUtc\" IS NOT NULL AND \"IsDiscarded\"");
+
+                    b.HasIndex("AppId", "ChannelId", "PublicationOrder")
+                        .IsUnique()
+                        .HasFilter("\"PublicationOrder\" IS NOT NULL AND NOT \"IsDiscarded\"");
 
                     b.HasIndex("AppId", "ChannelId", "Platform", "Architecture", "Build")
                         .IsUnique()
@@ -324,6 +358,15 @@ namespace Distributish.Storage.Migrations
                         .IsRequired();
 
                     b.Navigation("App");
+                });
+
+            modelBuilder.Entity("Distributish.Storage.PublishedInstallerTarget", b =>
+                {
+                    b.HasOne("Distributish.Storage.DistributionChannel", null)
+                        .WithMany()
+                        .HasForeignKey("AppId", "ChannelId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Distributish.Storage.ReleaseArtifact", b =>

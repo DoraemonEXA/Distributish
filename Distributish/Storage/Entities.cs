@@ -37,10 +37,20 @@ public sealed class ReleaseDraft
     public Guid? CurrentArtifactId { get; set; }
     public string? ActiveUploadSessionId { get; set; }
     public DateTimeOffset? PublishedAtUtc { get; set; }
+    public long? PublicationOrder { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public DistributionApp App { get; set; } = null!;
     public DistributionChannel Channel { get; set; } = null!;
+}
+
+public sealed class PublishedInstallerTarget
+{
+    public required string AppId { get; set; }
+    public required string ChannelId { get; set; }
+    public required string Platform { get; set; }
+    public required string Architecture { get; set; }
+    public long HighestBuild { get; set; }
 }
 
 public sealed class ReleaseArtifact

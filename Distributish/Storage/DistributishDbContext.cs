@@ -7,6 +7,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<DistributionApp> Apps => Set<DistributionApp>();
     public DbSet<DistributionChannel> Channels => Set<DistributionChannel>();
     public DbSet<ReleaseDraft> Releases => Set<ReleaseDraft>();
+    public DbSet<PublishedInstallerTarget> PublishedInstallerTargets => Set<PublishedInstallerTarget>();
     public DbSet<ReleaseArtifact> Artifacts => Set<ReleaseArtifact>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
     public DbSet<UsedTotpCode> UsedTotpCodes => Set<UsedTotpCode>();
@@ -17,9 +18,13 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             && item.AppId == target.AppId && item.ChannelId == target.ChannelId
             && item.Platform == target.Platform && item.Architecture == target.Architecture);
 
-    internal Task<long?> HighestPublishedInstallerBuildAsync(ReleaseDraft target, CancellationToken cancellationToken) =>
-        InstallerReleasesForTarget(target).Where(item => item.PublishedAtUtc != null)
-            .MaxAsync(item => (long?)item.Build, cancellationToken);
+    internal IQueryable<PublishedInstallerTarget> PublishedTargetFor(ReleaseDraft release) =>
+        PublishedInstallerTargets.Where(target => target.AppId == release.AppId
+            && target.ChannelId == release.ChannelId && target.Platform == release.Platform
+            && target.Architecture == release.Architecture);
+
+    internal Task<long?> HighestPublishedInstallerBuildAsync(ReleaseDraft release, CancellationToken cancellationToken) =>
+        PublishedTargetFor(release).Select(target => (long?)target.HighestBuild).SingleOrDefaultAsync(cancellationToken);
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -57,6 +62,11 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.Property(release => release.ReleaseNotes).HasMaxLength(32_000);
             entity.Property(release => release.Revision).IsConcurrencyToken();
             entity.Property(release => release.ActiveUploadSessionId).HasMaxLength(64);
+            entity.HasIndex(release => new { release.AppId, release.ChannelId, release.PublicationOrder })
+                .IsUnique()
+                .HasFilter("\"PublicationOrder\" IS NOT NULL AND NOT \"IsDiscarded\"");
+            entity.HasIndex(release => new { release.IsDiscarded, release.Id })
+                .HasFilter("\"PublishedAtUtc\" IS NOT NULL AND \"IsDiscarded\"");
             entity.HasIndex(release => new
             {
                 release.AppId,
@@ -75,6 +85,16 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
                 .WithMany(channel => channel.Releases)
                 .HasForeignKey(release => new { release.AppId, release.ChannelId })
                 .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PublishedInstallerTarget>(entity =>
+        {
+            entity.HasKey(target => new { target.AppId, target.ChannelId, target.Platform, target.Architecture });
+            entity.Property(target => target.Platform).HasMaxLength(64);
+            entity.Property(target => target.Architecture).HasMaxLength(64);
+            entity.HasOne<DistributionChannel>().WithMany()
+                .HasForeignKey(target => new { target.AppId, target.ChannelId })
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ReleaseArtifact>(entity =>

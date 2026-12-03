@@ -216,7 +216,7 @@ public sealed class UploadMaintenanceService(
             }
         }
 
-        var finalPath = Path.Combine(options.ArtifactsPath, storageKey!);
+        var finalPath = options.GetArtifactPath(storageKey!);
         if (!File.Exists(finalPath))
         {
             var contentPath = await contentStore.GetContentPathAsync(id, cancellationToken)
@@ -244,7 +244,7 @@ public sealed class UploadMaintenanceService(
             if (result.Length != session.DeclaredLength
                 || !StringComparer.OrdinalIgnoreCase.Equals(result.Sha256, session.DeclaredSha256))
             {
-                TryDelete(finalPath);
+                TryDeleteArtifact(storageKey!);
                 await MarkFailedAsync(id, "checksumMismatch", "Received bytes do not match the declared length and SHA-256.", cancellationToken);
                 return;
             }
@@ -366,6 +366,20 @@ public sealed class UploadMaintenanceService(
     private async Task CollectOrphansAsync(CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var retired = db.Releases.Where(release => release.IsDiscarded && release.PublishedAtUtc != null);
+        var retiredIds = await retired.Select(release => release.Id).ToListAsync(cancellationToken);
+        foreach (var releaseId in retiredIds)
+        {
+            try
+            {
+                await PurgeRetiredReleaseAsync(db, releaseId, cancellationToken);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+            {
+                logger.LogWarning(exception, "Could not clean up retired release {ReleaseId}. Will retry.", releaseId);
+            }
+        }
+
         // A crash can leave tus files after disk creation but before ContentCreated is persisted,
         // so terminal rows with a false flag must remain part of the periodic sweep.
         var terminalIds = await db.UploadSessions.AsNoTracking()
@@ -373,6 +387,7 @@ public sealed class UploadMaintenanceService(
                 || item.Status == UploadStatuses.Expired
                 || item.Status == UploadStatuses.Failed
                 || item.Status == UploadStatuses.Ready)
+            .Where(item => !retired.Any(release => release.Id == item.ReleaseId))
             .Select(item => item.Id)
             .ToListAsync(cancellationToken);
         foreach (var id in terminalIds)
@@ -407,17 +422,56 @@ public sealed class UploadMaintenanceService(
             .ToListAsync(cancellationToken);
         foreach (var artifact in orphanArtifacts)
         {
-            TryDelete(Path.Combine(options.ArtifactsPath, artifact.StorageKey));
+            TryDeleteArtifact(artifact.StorageKey);
             artifact.IsAvailable = false;
         }
         await db.SaveChangesAsync(cancellationToken);
         foreach (var file in Directory.EnumerateFiles(options.ArtifactsPath, "*.bin"))
         {
-            if (!referencedKeys.Contains(Path.GetFileName(file)))
+            var key = Path.GetFileName(file);
+            if (!referencedKeys.Contains(key))
             {
-                TryDelete(file);
+                TryDeleteArtifact(key);
             }
         }
+    }
+
+    private async Task PurgeRetiredReleaseAsync(
+        DistributishDbContext db,
+        Guid releaseId,
+        CancellationToken cancellationToken)
+    {
+        var uploads = db.UploadSessions.Where(upload => upload.ReleaseId == releaseId);
+        var artifacts = db.Artifacts.Where(artifact => artifact.ReleaseId == releaseId);
+        var uploadIds = await uploads.Select(upload => upload.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var uploadId in uploadIds)
+        {
+            await using var operationLease = operationLeases.TryAcquire(uploadId);
+            if (operationLease is null)
+            {
+                return;
+            }
+
+            await contentStore.DeleteAsync(uploadId, cancellationToken);
+        }
+
+        // Retirement is already committed. Keep the storage keys until every delete succeeds
+        // so an interrupted sweep can retry even a partially cleaned release.
+        var storageKeys = await artifacts.Select(artifact => artifact.StorageKey)
+            .Union(uploads.Where(upload => upload.FinalStorageKey != null).Select(upload => upload.FinalStorageKey!))
+            .ToListAsync(cancellationToken);
+        foreach (var storageKey in storageKeys)
+        {
+            File.Delete(options.GetArtifactPath(storageKey));
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await uploads.ExecuteDeleteAsync(cancellationToken);
+        await artifacts.ExecuteDeleteAsync(cancellationToken);
+        await db.Releases.Where(release => release.Id == releaseId).ExecuteDeleteAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        logger.LogInformation("Cleaned up retired release {ReleaseId} and {FileCount} stored files.", releaseId, storageKeys.Count);
     }
 
     private async Task MarkContentCleanedAsync(string id, CancellationToken cancellationToken)
@@ -462,11 +516,11 @@ public sealed class UploadMaintenanceService(
         return (stream.Length, Convert.ToHexString(hash));
     }
 
-    private static void TryDelete(string path)
+    private void TryDeleteArtifact(string storageKey)
     {
         try
         {
-            File.Delete(path);
+            File.Delete(options.GetArtifactPath(storageKey));
         }
         catch (IOException)
         {

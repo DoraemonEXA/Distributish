@@ -20,8 +20,10 @@ internal static class DistributionEndpoints
             {
                 var file = await store.GetDownloadAsync(id, ct);
                 return file is null ? Results.NotFound()
-                    : Results.File(file.Path, "application/octet-stream", file.FileName,
-                        enableRangeProcessing: true, entityTag: new EntityTagHeaderValue($"\"{file.Sha256}\""));
+                    : Results.File(file.Content, "application/octet-stream", file.FileName,
+                        lastModified: file.LastModified,
+                        entityTag: new EntityTagHeaderValue($"\"{file.Sha256}\""),
+                        enableRangeProcessing: true);
             });
     }
 }

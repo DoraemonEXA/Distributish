@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Distributish.Tests;
 
-public sealed class PublishingTests : IDisposable
+public sealed partial class PublishingTests : IDisposable
 {
     private const string Api = "/api/v1/manage";
     private const string CiKey = "disposable-publishing-test-key";
@@ -418,7 +418,7 @@ public sealed class PublishingTests : IDisposable
     }
 
     [Fact]
-    public async Task CleanupAndRestartPreserveEveryPublishedDownloadIncludingSameNamedHistory()
+    public async Task CleanupAndRestartPreserveDownloadsInsideRetentionWindowIncludingSameNamedHistory()
     {
         Guid oldArtifactId;
         Guid newArtifactId;
@@ -447,6 +447,76 @@ public sealed class PublishingTests : IDisposable
         Assert.Equal(newBytes, await anonymous.GetByteArrayAsync($"/api/v1/artifacts/{newArtifactId}/download"));
         await RunMaintenance(restarted);
         Assert.Equal(2, Directory.GetFiles(Path.Combine(root, "artifacts")).Length);
+    }
+
+    [Fact]
+    public async Task SixthPublicationRetiresTheOldestAcrossTargetsAndReclaimsItsFilesAndRows()
+    {
+        var clock = new PublishingClock(DateTimeOffset.UtcNow);
+        var retained = new List<(PublishedRelease Release, byte[] Bytes)>();
+        PublishedRelease retired;
+        await using (var host = new ManagementHost(root, CiKey, timeProvider: clock))
+        using (var ci = Client(host))
+        using (var anonymous = Anonymous(host))
+        {
+            await CreateApp(ci);
+            await Read<AppView>(await ci.PostAsJsonAsync(
+                $"{Api}/apps/demo/channels", new CreateChannelRequest("beta")));
+            byte[] betaBytes = [99];
+            retained.Add((await PublishInstaller(ci, 120, betaBytes, channel: "beta"), betaBytes));
+
+            var draft = await CreateDraft(ci, build: 120);
+            await UploadReady(ci, draft.Id, "replaced installer"u8.ToArray());
+            await UploadReady(ci, draft.Id, "published installer"u8.ToArray());
+            retired = await Publish(ci, draft.Id, (await GetDraft(ci, draft.Id)).Revision);
+            var factory = host.Services.GetRequiredService<IDbContextFactory<DistributishDbContext>>();
+            await using var db = await factory.CreateDbContextAsync();
+            var keys = await db.Artifacts.Where(item => item.ReleaseId == retired.Id)
+                .Select(item => item.StorageKey).ToArrayAsync();
+            var sessions = await db.UploadSessions.Where(item => item.ReleaseId == retired.Id)
+                .Select(item => item.Id).ToArrayAsync();
+            Assert.Equal(2, keys.Length);
+            Assert.Equal(2, sessions.Length);
+            // Simulate tus payloads left behind by an interrupted cleanup.
+            foreach (var id in sessions)
+                await File.WriteAllBytesAsync(Path.Combine(root, "uploads", id), [42]);
+
+            var lowerBuild = await CreateDraft(ci, build: 119);
+            await UploadReady(ci, lowerBuild.Id, "draft installer"u8.ToArray());
+            for (var index = 0; index < 5; index++)
+            {
+                byte[] bytes = [(byte)index];
+                retained.Add((await PublishInstaller(ci, 100 + index, bytes, architecture: "arm64"), bytes));
+                if (index == 0)
+                    Assert.Equal(retired, await Publish(ci, retired.Id, 0));
+            }
+
+            Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(retired.ReleaseUrl)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await anonymous.GetAsync(retired.DownloadUrl)).StatusCode);
+            Assert.Equal(HttpStatusCode.NotFound, (await PublishRaw(ci, retired.Id, 0)).StatusCode);
+            foreach (var (release, bytes) in retained)
+                Assert.Equal(bytes, await anonymous.GetByteArrayAsync(release.DownloadUrl));
+
+            await RunMaintenance(host);
+            await RunMaintenance(host);
+            Assert.False(await db.Releases.AnyAsync(item => item.Id == retired.Id));
+            Assert.False(await db.Artifacts.AnyAsync(item => item.ReleaseId == retired.Id));
+            Assert.False(await db.UploadSessions.AnyAsync(item => item.ReleaseId == retired.Id));
+            Assert.All(keys, key => Assert.False(File.Exists(Path.Combine(root, "artifacts", key))));
+            Assert.All(sessions, id => Assert.Empty(Directory.GetFiles(Path.Combine(root, "uploads"), id + "*")));
+
+            var ready = await GetDraft(ci, lowerBuild.Id);
+            using var rejected = await PublishRaw(ci, ready.Id, ready.Revision);
+            Assert.Equal(HttpStatusCode.Conflict, rejected.StatusCode);
+            var problem = await rejected.Content.ReadFromJsonAsync<JsonElement>();
+            Assert.Equal(120, problem.GetProperty("highestPublishedBuild").GetInt64());
+        }
+
+        await using var restarted = new ManagementHost(root, CiKey, timeProvider: clock);
+        using var afterRestart = Anonymous(restarted);
+        foreach (var (release, bytes) in retained)
+            Assert.Equal(bytes, await afterRestart.GetByteArrayAsync(release.DownloadUrl));
+        Assert.Equal(HttpStatusCode.NotFound, (await afterRestart.GetAsync(retired.DownloadUrl)).StatusCode);
     }
 
     private static HttpClient Client(ManagementHost host)

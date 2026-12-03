@@ -63,10 +63,29 @@ public sealed class StorefrontService(
         if (artifact is null)
             return null;
 
-        var file = new FileInfo(Path.Combine(storage.ArtifactsPath, artifact.StorageKey));
-        return file.Exists && file.Length == artifact.Length
-            ? new InstallerDownload(file.FullName, artifact.FileName, artifact.Sha256)
-            : null;
+        FileStream? stream = null;
+        try
+        {
+            stream = new FileStream(
+                storage.GetArtifactPath(artifact.StorageKey),
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read | FileShare.Delete,
+                64 * 1024,
+                FileOptions.Asynchronous | FileOptions.SequentialScan);
+            if (stream.Length == artifact.Length)
+            {
+                return new InstallerDownload(stream, artifact.FileName, artifact.Sha256,
+                    File.GetLastWriteTimeUtc(stream.SafeFileHandle));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // A retention sweep may have removed the file since the publication check.
+        }
+        if (stream is not null)
+            await stream.DisposeAsync();
+        return null;
     }
 
     private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db) =>
@@ -91,4 +110,8 @@ public sealed class StorefrontService(
     }
 }
 
-internal sealed record InstallerDownload(string Path, string FileName, string Sha256);
+internal sealed record InstallerDownload(
+    FileStream Content,
+    string FileName,
+    string Sha256,
+    DateTimeOffset LastModified);

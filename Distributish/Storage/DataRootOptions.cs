@@ -13,4 +13,11 @@ public sealed class DataRootOptions
     public string UploadsPath => Path.Combine(RootPath, "uploads");
 
     public string ArtifactsPath => Path.Combine(RootPath, "artifacts");
+
+    internal string GetArtifactPath(string storageKey)
+    {
+        if (string.IsNullOrWhiteSpace(storageKey) || storageKey is "." or ".." || Path.GetFileName(storageKey) != storageKey)
+            throw new IOException("Invalid artifact storage key.");
+        return Path.Combine(ArtifactsPath, storageKey);
+    }
 }

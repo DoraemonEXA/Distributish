@@ -9,6 +9,8 @@ public sealed class PublicationService(
     DataRootOptions options,
     TimeProvider timeProvider)
 {
+    private const int ReleasesPerChannel = 5;
+
     public async Task<PublishedReleaseView> PublishAsync(
         Guid releaseId,
         long expectedRevision,
@@ -65,7 +67,7 @@ public sealed class PublicationService(
             }
 
             var artifact = await LoadCurrentArtifactAsync(db, release, cancellationToken);
-            var artifactPath = Path.Combine(options.ArtifactsPath, artifact.StorageKey);
+            var artifactPath = options.GetArtifactPath(artifact.StorageKey);
             if (!File.Exists(artifactPath) || new FileInfo(artifactPath).Length != artifact.Length)
             {
                 throw new ManagementConflictException(
@@ -73,21 +75,41 @@ public sealed class PublicationService(
                     currentRevision: release.Revision);
             }
 
-            var highestPublishedBuild = await db.HighestPublishedInstallerBuildAsync(release, cancellationToken);
-            if (highestPublishedBuild is not null && release.Build <= highestPublishedBuild)
+            var target = await db.PublishedTargetFor(release).SingleOrDefaultAsync(cancellationToken);
+            if (target is not null && release.Build <= target.HighestBuild)
             {
                 throw new ManagementConflictException(
                     "Build {0} must be greater than the highest published build {1} for this target.",
-                    [release.Build, highestPublishedBuild.Value],
+                    [release.Build, target.HighestBuild],
                     currentRevision: release.Revision,
-                    highestPublishedBuild: highestPublishedBuild);
+                    highestPublishedBuild: target.HighestBuild);
             }
 
+            if (target is null)
+            {
+                target = new PublishedInstallerTarget
+                {
+                    AppId = release.AppId,
+                    ChannelId = release.ChannelId,
+                    Platform = release.Platform,
+                    Architecture = release.Architecture
+                };
+                db.PublishedInstallerTargets.Add(target);
+            }
+            target.HighestBuild = release.Build;
+
+            var channelPublications = db.Releases.Where(item => item.AppId == release.AppId
+                && item.ChannelId == release.ChannelId && item.PublicationOrder != null && !item.IsDiscarded);
+            var latestOrder = await channelPublications.MaxAsync(item => item.PublicationOrder, cancellationToken);
+            release.PublicationOrder = (latestOrder ?? 0) + 1;
             var now = timeProvider.GetUtcNow();
             release.PublishedAtUtc = now;
             release.Revision++;
             release.UpdatedAtUtc = now;
             await db.SaveChangesAsync(cancellationToken);
+            // Retire old URLs in the same transaction. The periodic sweep reclaims their files and rows.
+            await channelPublications.OrderByDescending(item => item.PublicationOrder).Skip(ReleasesPerChannel)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.IsDiscarded, true), cancellationToken);
             transaction.Commit();
             return PublishedReleaseView.From(release, artifact);
         }
