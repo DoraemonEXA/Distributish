@@ -86,7 +86,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        app = await Storefront.GetAppAsync(AppId);
+        app = await Storefront.GetAppAsync(AppId, includePrivate: HttpContext?.User.Identity?.IsAuthenticated == true);
         if (app is null && HttpContext is not null)
             HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
     }

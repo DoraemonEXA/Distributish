@@ -7,6 +7,7 @@ def check_release_sections(page, ci, package):
     runtime = "runtime-" + "a" * 85
     page.goto(ci.base + "/admin?create=true")
     page.evaluate("window.adminFormDocument = true")
+    expect(page.get_by_role("radio", name="Private")).to_be_checked()
     page.locator("#app-id").fill("release-ui")
     page.locator("#app-name").fill("Release tools")
     page.get_by_role("button", name="Create application").click()
@@ -14,7 +15,7 @@ def check_release_sections(page, ci, package):
     assert page.evaluate("window.adminFormDocument === true")
 
     page.locator("#display-name").fill("Release UI")
-    page.get_by_role("button", name="Save name").click()
+    page.get_by_role("button", name="Save settings").click()
     expect(page.get_by_role("heading", level=1)).to_have_text("Release UI")
     assert page.evaluate("window.adminFormDocument === true")
     page.locator("#channel-id").fill("invalid channel")
@@ -87,6 +88,21 @@ def check_release_sections(page, ci, package):
     page.wait_for_url("**/releases/*")
     assert page.evaluate("window.adminFormDocument === true")
     release_url = page.url
+    page.goto(overview)
+    visitor = page.context.browser.new_page()
+    for visibility, status in [("Private", 404), ("Public", 200), ("Private", 404)]:
+        choice = page.get_by_role("radio", name=visibility)
+        if not choice.is_checked():
+            revision = page.locator('[name="EditApp.ExpectedRevision"]')
+            next_revision = int(revision.input_value()) + 1
+            choice.check()
+            page.get_by_role("button", name="Save settings").click()
+            expect(revision).to_have_value(str(next_revision))
+        assert visitor.goto(release_url).status == status
+        assert visitor.goto(ci.base + "/apps/release-ui").status == status
+        visitor.goto(ci.base + "/")
+        expect(visitor.locator('a[href="/apps/release-ui"]').first).to_have_count(1 if status == 200 else 0)
+    visitor.close()
     page.goto(resource_editor)
     page.locator("[data-package-file]").set_input_files(package)
     page.locator(".resource-selection summary").click()

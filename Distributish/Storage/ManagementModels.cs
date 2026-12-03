@@ -1,7 +1,7 @@
 namespace Distributish.Storage;
 
-public sealed record CreateAppRequest(string Id, string DisplayName);
-public sealed record UpdateAppRequest(string DisplayName, long ExpectedRevision);
+public sealed record CreateAppRequest(string Id, string DisplayName, bool IsPublicInStore = false);
+public sealed record UpdateAppRequest(string DisplayName, long ExpectedRevision, bool? IsPublicInStore = null);
 public sealed record CreateChannelRequest(string Id);
 public sealed record CreateDraftRequest(
     string AppId,
@@ -37,7 +37,8 @@ public sealed record AppView(
     string DisplayName,
     long Revision,
     string LogoUrl,
-    IReadOnlyList<string> Channels);
+    IReadOnlyList<string> Channels,
+    bool IsPublicInStore);
 public sealed record DraftView(
     Guid Id,
     string AppId,

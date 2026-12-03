@@ -28,13 +28,22 @@ public sealed partial class BrowserFormsTests : IDisposable
         var createAppHtml = await ReadPage(browser, "/admin?create=true");
         Assert.Contains("NewApp.Id", createAppHtml);
         Assert.Contains("NewApp.DisplayName", createAppHtml);
-        var createApp = await PostForm(browser, "/admin?create=true", createAppHtml, "create-app", new()
+        var visibility = InputFor(createAppHtml, "NewApp.IsPublicInStore");
+        Assert.Contains("value=\"false\"", visibility);
+        Assert.Contains("checked", visibility);
+        Assert.Contains("required", visibility);
+        var fields = new Dictionary<string, string>
         {
             ["NewApp.Id"] = "demo",
             ["NewApp.DisplayName"] = "Demo Studio"
-        });
+        };
+        using var missingChoice = await PostForm(browser, "/admin?create=true", createAppHtml, "create-app", fields);
+        Assert.Contains("Choose a storefront visibility.", await missingChoice.Content.ReadAsStringAsync());
+        fields["NewApp.IsPublicInStore"] = "true";
+        var createApp = await PostForm(browser, "/admin?create=true", createAppHtml, "create-app", fields);
         Assert.Equal(HttpStatusCode.Redirect, createApp.StatusCode);
         Assert.Equal("/admin/apps/demo", createApp.Headers.Location?.AbsolutePath);
+        Assert.True((await browser.GetFromJsonAsync<AppView>("/api/v1/manage/apps/demo"))!.IsPublicInStore);
 
         var createDraftHtml = await ReadPage(browser, "/admin/apps/demo?create=true");
         Assert.Contains("NewDraft.Build", createDraftHtml);

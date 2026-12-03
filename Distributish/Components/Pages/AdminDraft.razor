@@ -391,7 +391,7 @@ else
         }
         catch (ManagementNotFoundException)
         {
-            var published = await Storefront.GetReleaseAsync(DraftId);
+            var published = await Storefront.GetReleaseAsync(DraftId, includePrivate: true);
             if (published is not null)
             {
                 Navigation.NavigateTo(published.Release.ReleaseUrl);

@@ -47,6 +47,11 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(160)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsPublicInStore")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("LogoStorageKey")
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");

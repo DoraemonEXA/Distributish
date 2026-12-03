@@ -50,7 +50,8 @@ public sealed partial class BrowserFormsTests
         using var browserResult = await PostForm(browser, "/admin?create=true", createHtml, "create-app", new()
         {
             ["NewApp.Id"] = "bad/id",
-            ["NewApp.DisplayName"] = "Demo"
+            ["NewApp.DisplayName"] = "Demo",
+            ["NewApp.IsPublicInStore"] = "false"
         });
         Assert.Equal(HttpStatusCode.OK, browserResult.StatusCode);
         var browserHtml = WebUtility.HtmlDecode(await browserResult.Content.ReadAsStringAsync());

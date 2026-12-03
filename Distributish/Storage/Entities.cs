@@ -4,6 +4,7 @@ public sealed class DistributionApp
 {
     public required string Id { get; set; }
     public required string DisplayName { get; set; }
+    public bool IsPublicInStore { get; set; }
     public string? LogoStorageKey { get; set; }
     public long Revision { get; set; } = 1;
     public DateTimeOffset CreatedAtUtc { get; set; }

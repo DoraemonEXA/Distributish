@@ -1,0 +1,5 @@
+.store-visibility { margin: 0 0 1rem; padding: 0; border: 0; }
+.store-visibility legend { font-size: .85rem; font-weight: 750; }
+.store-visibility label { display: inline-flex; align-items: center; gap: .4rem; padding: .6rem .9rem .6rem 0; cursor: pointer; }
+.store-visibility input { margin: 0; accent-color: var(--ink); }
+.store-visibility small { display: block; color: var(--muted); }

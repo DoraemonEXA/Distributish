@@ -39,7 +39,7 @@ dotnet run --project Distributish --launch-profile http -- init-admin-totp
 ```powershell
 $api = 'http://localhost:5126/api/v1/manage'
 $headers = @{ Authorization = "Bearer $env:Distributish__CiKey" }
-Invoke-RestMethod "$api/apps" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"demo","displayName":"Demo Studio"}'
+Invoke-RestMethod "$api/apps" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"id":"demo","displayName":"Demo Studio","isPublicInStore":true}'
 $draft = Invoke-RestMethod "$api/drafts" -Method Post -Headers $headers -ContentType 'application/json' -Body '{"appId":"demo","channelId":"stable","platform":"windows","architecture":"x64","displayVersion":"1.2.0","build":120}'
 Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
 ```
@@ -91,7 +91,9 @@ curl.exe -f -C - -o setup.bin $url
 
 成功返回 `200`，其中 `releaseUrl` 可分享给用户，`downloadUrl` 支持匿名 GET、HEAD 和 Range。响应丢失后可用同一 Release ID 和原请求体重试。首次发布时，草稿修订过期、有活动上传或缺少就绪包都会返回 `409`。同一应用、渠道、平台和架构的安装包 build 必须严格递增，清理旧版本也不会重置已发布的最高 build；过低时响应包含 `highestPublishedBuild`。
 
-商店首页位于 `/`，应用详情位于 `/apps/{appId}`。只有已发布版本的应用才会出现在商店，只有 `beta` 的应用会标明该渠道。每个应用和渠道合计显示最近 5 次安装包发布，跨平台和架构计数。第 6 个版本首次发布成功时，最早的版本页和下载立即返回 `404`；服务在启动时及之后每 5 分钟清理其数据库记录和文件。应用名称与 Logo 取当前值。[M3 发布与下载方案](docs/m3-publishing.md)
+创建应用时须选择商店可见性，默认「私有」。管理员可在应用设置中随时切换。私有应用从商店首页隐藏，匿名访问应用页、版本页和商店 Logo 会返回 `404`。已登录的管理员可预览这些页面。CI 发布、客户端更新和已发布文件的直接下载链接均可继续使用。CI 创建应用时省略 `isPublicInStore` 会使用私有设置，更新应用时省略该字段则保留当前设置。升级前创建的应用沿用原有的公开设置。
+
+商店首页位于 `/`，应用详情位于 `/apps/{appId}`。商店展示设为公开且已有已发布安装包的应用，只有 `beta` 的应用会标明该渠道。每个应用和渠道合计显示最近 5 次安装包发布，跨平台和架构计数。第 6 个版本首次发布成功时，最早的版本页和下载立即返回 `404`；服务在启动时及之后每 5 分钟清理其数据库记录和文件。应用名称与 Logo 取当前值。[M3 发布与下载方案](docs/m3-publishing.md)
 
 ### 发布资源与客户端查询
 

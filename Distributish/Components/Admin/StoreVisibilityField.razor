@@ -1,0 +1,11 @@
+<fieldset class="store-visibility" aria-describedby="store-visibility-help">
+    <legend>@T["Storefront visibility"]</legend>
+    <label><input type="radio" name="@Name" value="false" checked="@(IsPublic == false)" required /> @T["Private"]</label>
+    <label><input type="radio" name="@Name" value="true" checked="@(IsPublic == true)" required /> @T["Public"]</label>
+    <small id="store-visibility-help">@T["Private hides the app and its release pages from visitors. CI publishing, client updates, and direct download links still work."]</small>
+</fieldset>
+
+@code {
+    [Parameter, EditorRequired] public string Name { get; set; } = default!;
+    [Parameter, EditorRequired] public bool? IsPublic { get; set; }
+}

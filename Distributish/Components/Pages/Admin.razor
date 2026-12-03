@@ -30,6 +30,7 @@
                     <InputText id="app-name" @bind-Value="NewApp.DisplayName" placeholder="Demo" />
                 </div>
             </div>
+            <StoreVisibilityField Name="NewApp.IsPublicInStore" IsPublic="@NewApp.IsPublicInStore" />
             @if (createError is not null) { <p class="form-error" role="alert">@createError</p> }
             <button class="button button-primary" type="submit">@T["Create application"]</button>
         </EditForm>
@@ -71,7 +72,7 @@ else
     private IReadOnlyList<AppView> apps = [];
     [SupplyParameterFromQuery] public bool Create { get; set; }
     [SupplyParameterFromForm(FormName = "create-app", Name = "NewApp")] public NewAppModel? AppForm { get; set; }
-    private NewAppModel NewApp => AppForm ??= new();
+    private NewAppModel NewApp => AppForm ??= new() { IsPublicInStore = false };
     private bool loading = true;
     private string? createError;
 
@@ -86,7 +87,12 @@ else
         createError = null;
         try
         {
-            var created = await Releases.CreateAppAsync(new(NewApp.Id, NewApp.DisplayName));
+            if (NewApp.IsPublicInStore is not bool isPublic)
+            {
+                createError = T["Choose a storefront visibility."];
+                return;
+            }
+            var created = await Releases.CreateAppAsync(new(NewApp.Id, NewApp.DisplayName, isPublic));
             apps = await Releases.ListAppsAsync();
             Navigation.NavigateTo($"/admin/apps/{Uri.EscapeDataString(created.Id)}");
         }
@@ -102,5 +108,6 @@ else
     {
         public string Id { get; set; } = string.Empty;
         public string DisplayName { get; set; } = string.Empty;
+        public bool? IsPublicInStore { get; set; }
     }
 }

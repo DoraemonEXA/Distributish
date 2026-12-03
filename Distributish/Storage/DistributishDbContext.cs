@@ -46,6 +46,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.HasKey(app => app.Id);
             entity.Property(app => app.Id).HasMaxLength(64);
             entity.Property(app => app.DisplayName).HasMaxLength(160);
+            entity.Property(app => app.IsPublicInStore).HasDefaultValue(false);
             entity.Property(app => app.LogoStorageKey).HasMaxLength(100);
             entity.Property(app => app.Revision).IsConcurrencyToken();
         });

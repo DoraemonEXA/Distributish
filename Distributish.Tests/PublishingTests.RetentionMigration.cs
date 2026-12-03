@@ -21,13 +21,13 @@ public sealed partial class PublishingTests
             await db.Database.MigrateAsync("20261203065538_AddM3PublicationModel");
             foreach (var appId in new[] { "demo", "other" })
             {
-                db.Apps.Add(new DistributionApp
-                {
-                    Id = appId, DisplayName = appId,
-                    Channels = [new DistributionChannel { AppId = appId, Id = "stable" }]
-                });
+                await db.Database.ExecuteSqlInterpolatedAsync($"""
+                    INSERT INTO Apps (Id, DisplayName, Revision, CreatedAtUtc, UpdatedAtUtc)
+                    VALUES ({appId}, {appId}, 1, {publishedAt}, {publishedAt});
+                    INSERT INTO Channels (AppId, Id, Revision, CreatedAtUtc)
+                    VALUES ({appId}, 'stable', 1, {publishedAt});
+                    """);
             }
-            await db.SaveChangesAsync();
 
             for (var index = 0; index < ids.Length; index++)
             {
@@ -60,6 +60,7 @@ public sealed partial class PublishingTests
         using var client = Anonymous(host);
         await using var migrated = new DistributishDbContext(options);
         Assert.False(migrated.Database.HasPendingModelChanges());
+        Assert.Contains("href=\"/apps/demo\"", await client.GetStringAsync("/"));
         var expected = ids[1..6].Append(ids[7]).ToArray();
         Assert.Equal(expected, await migrated.Releases.Where(release => !release.IsDiscarded)
             .OrderBy(release => release.Id).Select(release => release.Id).ToArrayAsync());

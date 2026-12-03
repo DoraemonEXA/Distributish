@@ -27,26 +27,26 @@ public sealed class StorefrontService(
             .ToArray();
     }
 
-    public async Task<StoreAppView?> GetAppAsync(string appId, CancellationToken cancellationToken = default)
+    public async Task<StoreAppView?> GetAppAsync(string appId, bool includePrivate = false, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var packages = PublishedPackages(db).Where(package => package.Release.AppId == appId);
+        var packages = PublishedPackages(db, includePrivate).Where(package => package.Release.AppId == appId);
         var releases = await SelectReleases(packages).ToListAsync(cancellationToken);
         return releases.Count == 0 ? null
             : new StoreAppView(appId, releases[0].AppName, releases.Select(item => item.Release).ToArray());
     }
 
-    public async Task<StoreReleaseView?> GetReleaseAsync(Guid id, CancellationToken cancellationToken = default)
+    public async Task<StoreReleaseView?> GetReleaseAsync(Guid id, bool includePrivate = false, CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var packages = PublishedPackages(db).Where(package => package.Release.Id == id);
+        var packages = PublishedPackages(db, includePrivate).Where(package => package.Release.Id == id);
         return await SelectReleases(packages).SingleOrDefaultAsync(cancellationToken);
     }
 
-    internal async Task<LogoContent?> GetLogoAsync(string appId, CancellationToken cancellationToken)
+    internal async Task<LogoContent?> GetLogoAsync(string appId, bool includePrivate, CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var app = await PublishedPackages(db)
+        var app = await PublishedPackages(db, includePrivate)
             .Where(package => package.Release.AppId == appId)
             .Select(package => new { package.Release.App.LogoStorageKey })
             .FirstOrDefaultAsync(cancellationToken);
@@ -89,10 +89,11 @@ public sealed class StorefrontService(
         return null;
     }
 
-    private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db) =>
+    private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db, bool includePrivate = false) =>
         from release in db.Releases.AsNoTracking()
         join artifact in db.Artifacts.AsNoTracking() on release.CurrentArtifactId equals artifact.Id
-        where !release.IsDiscarded && release.PublishedAtUtc != null && release.ResourceVersion == null
+        where (includePrivate || release.App.IsPublicInStore)
+            && !release.IsDiscarded && release.PublishedAtUtc != null && release.ResourceVersion == null
             && artifact.ReleaseId == release.Id && artifact.IsAvailable
         select new PublishedPackage { Release = release, Artifact = artifact };
 

@@ -59,7 +59,7 @@ else
 
     protected override async Task OnParametersSetAsync()
     {
-        view = await Storefront.GetReleaseAsync(ReleaseId);
+        view = await Storefront.GetReleaseAsync(ReleaseId, includePrivate: HttpContext?.User.Identity?.IsAuthenticated == true);
         if (view is null && HttpContext is not null)
             HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
     }

@@ -530,7 +530,7 @@ public sealed partial class PublishingTests : IDisposable
         host.CreateClient(new() { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
     private static async Task<AppView> CreateApp(HttpClient client) =>
-        await Read<AppView>(await client.PostAsJsonAsync($"{Api}/apps", new CreateAppRequest("demo", "Demo")));
+        await Read<AppView>(await client.PostAsJsonAsync($"{Api}/apps", new CreateAppRequest("demo", "Demo", IsPublicInStore: true)));
 
     private static async Task<DraftView> CreateDraft(
         HttpClient client,

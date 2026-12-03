@@ -46,8 +46,9 @@ else
                 <EditForm Model="EditApp" FormName="edit-app" OnValidSubmit="UpdateAppAsync" Enhance>
                     <input type="hidden" name="EditApp.ExpectedRevision" value="@EditApp.ExpectedRevision" />
                     <div class="field"><label for="display-name">@T["Display name"]</label><InputText id="display-name" @bind-Value="EditApp.DisplayName" /></div>
+                    <StoreVisibilityField Name="EditApp.IsPublicInStore" IsPublic="@EditApp.IsPublicInStore" />
                     @if (appError is not null) { <p class="form-error" role="alert">@appError</p> }
-                    <button class="button button-secondary" type="submit">@T["Save name"]</button>
+                    <button class="button button-secondary" type="submit">@T["Save settings"]</button>
                 </EditForm>
                 <hr />
                 <form method="post" enctype="multipart/form-data" action="/admin/apps/@Uri.EscapeDataString(AppId)/logo">
@@ -100,7 +101,7 @@ else
         {
             app = await Releases.GetAppAsync(AppId);
             drafts = await Releases.ListDraftsAsync(AppId);
-            publishedBuilds = (await Storefront.GetAppAsync(AppId))?.Releases ?? [];
+            publishedBuilds = (await Storefront.GetAppAsync(AppId, includePrivate: true))?.Releases ?? [];
             publishedResources = await Releases.PublishedResourcesAsync(AppId);
             history = await Releases.GetHistoryAsync(app.Id);
         }
@@ -110,7 +111,7 @@ else
             HttpContext?.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
-        AppForm ??= new EditAppModel { DisplayName = app.DisplayName, ExpectedRevision = app.Revision };
+        AppForm ??= new EditAppModel { DisplayName = app.DisplayName, IsPublicInStore = app.IsPublicInStore, ExpectedRevision = app.Revision };
         if (string.IsNullOrEmpty(NewDraft.ChannelId)) NewDraft.ChannelId = app.Channels.FirstOrDefault() ?? "stable";
     }
 
@@ -119,14 +120,16 @@ else
         appError = null;
         try
         {
-            app = await Releases.UpdateAppAsync(AppId, new(EditApp.DisplayName, EditApp.ExpectedRevision));
+            app = await Releases.UpdateAppAsync(AppId, new(EditApp.DisplayName, EditApp.ExpectedRevision, EditApp.IsPublicInStore));
+            EditApp.IsPublicInStore = app.IsPublicInStore;
             EditApp.ExpectedRevision = app.Revision;
         }
         catch (ManagementConflictException)
         {
             app = await Releases.GetAppAsync(AppId);
             EditApp.ExpectedRevision = app.Revision;
-            appError = T["The saved name is now '{0}'. Review your entry before saving again.", app.DisplayName];
+            appError = T["The saved name is now '{0}' and storefront visibility is {1}. Review your changes before saving again.",
+                app.DisplayName, T[app.IsPublicInStore ? "Public" : "Private"]];
         }
         catch (ManagementException ex) { appError = ManagementFeedback.Localize(T, ex); }
     }
@@ -162,6 +165,7 @@ else
     public sealed class EditAppModel
     {
         public string DisplayName { get; set; } = string.Empty;
+        public bool? IsPublicInStore { get; set; }
         public long ExpectedRevision { get; set; }
     }
     public sealed class NewChannelModel { public string Id { get; set; } = string.Empty; }
