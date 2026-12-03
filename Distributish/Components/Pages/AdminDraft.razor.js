@@ -173,22 +173,20 @@ async function initialize(container) {
 
     async function loadDraft() {
         const loadedDraft = await request(config.draftApi);
-        if (disposed) {
+        if (disposed || (draft && loadedDraft.revision < draft.revision)) {
             return;
         }
         draft = loadedDraft;
         renderArtifact(draft.currentArtifact);
         updateBuildLock(Boolean(draft.currentArtifact || draft.activeUpload));
 
-        if (draft.activeUpload) {
-            session = draft.activeUpload;
+        session = uploadToDisplay(draft);
+        if (session) {
             renderSession(session);
-            schedulePoll();
-        } else if (draft.lastUpload && isTerminal(draft.lastUpload.status)) {
-            session = draft.lastUpload;
-            renderSession(session);
-        } else if (!session || !isTerminal(session.status)) {
-            session = undefined;
+            if (isProcessing(session.status)) {
+                schedulePoll();
+            }
+        } else {
             renderIdle();
         }
         renderDiscardSummary();
@@ -562,6 +560,21 @@ function isProcessing(status) {
 
 function isTerminal(status) {
     return ["ready", "failed", "cancelled", "expired"].includes(normalizeStatus(status));
+}
+
+function uploadToDisplay({ activeUpload, lastUpload, currentArtifact }) {
+    if (activeUpload) {
+        return activeUpload;
+    }
+    if (!lastUpload || !isTerminal(lastUpload.status)) {
+        return null;
+    }
+    // A ready session stays in upload history even after its package is removed.
+    if (normalizeStatus(lastUpload.status) === "ready"
+        && (!currentArtifact || lastUpload.artifact?.id !== currentArtifact.id)) {
+        return null;
+    }
+    return lastUpload;
 }
 
 function expiryText(session) {

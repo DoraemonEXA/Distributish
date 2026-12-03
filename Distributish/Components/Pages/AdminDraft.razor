@@ -10,7 +10,7 @@
 {
     <section class="empty-state"><h1>@T["Draft not found"]</h1><p>@T["This draft does not exist or has been discarded."]</p><a class="button button-primary" href="/admin">@T["Back to applications"]</a></section>
 }
-else if (draft is null)
+else if (draft is null || application is null)
 {
     <p class="notice">@T["Loading draft…"]</p>
 }
@@ -18,14 +18,11 @@ else
 {
     <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
         <a href="/admin">@T["Applications"]</a><span>/</span>
-        <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@draft.AppId</a><span>/</span>
+        <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@application.DisplayName</a><span>/</span>
         <span>@draft.DisplayVersion</span>
     </nav>
     <header class="app-heading">
-        @if (application is not null)
-        {
-            <img class="app-logo-large" src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
-        }
+        <img class="app-logo-large" src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
         <div>
             <h1>@draft.DisplayVersion</h1>
             <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · @T["build {0}", draft.Build]</p>

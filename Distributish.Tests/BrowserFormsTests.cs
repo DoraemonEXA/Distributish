@@ -53,6 +53,7 @@ public sealed partial class BrowserFormsTests : IDisposable
         var draftId = Guid.Parse(draftPath[(draftPath.LastIndexOf('/') + 1)..]);
 
         var editHtml = await ReadPage(browser, draftPath);
+        Assert.Contains(@"href=""/admin/apps/demo"">Demo Studio</a>", editHtml);
         Assert.Contains(@"value=""1""", InputFor(editHtml, "Edit.ExpectedRevision"));
         Assert.Contains("<details>", editHtml);
         Assert.Contains("Review and confirm", editHtml);
