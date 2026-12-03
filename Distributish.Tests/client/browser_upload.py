@@ -36,11 +36,13 @@ def check_publisher(ci, work, target, installers, source, secret):
         page.get_by_role("button", name="Sign in", exact=True).click()
         picker = page.locator("[data-package-file]")
         expect(picker).to_be_enabled()
+        page.evaluate("window.draftDocument = true")
         picker.set_input_files(full)
         chooser = page.locator(".resource-selection summary")
         expect(chooser).to_be_visible(timeout=45000)
         attached = ci.manage("GET", path)["currentArtifact"]
         assert attached["sha256"].upper() == digest(full)
+        assert page.evaluate("window.draftDocument === true")
         expect(page.locator("[data-publish-button]")).to_be_disabled()
         page.locator("#purpose").select_option("patch")
         page.locator("#source-version").fill("35")
@@ -66,13 +68,43 @@ def check_publisher(ci, work, target, installers, source, secret):
         expect(page.locator("#purpose")).to_have_value("patch")
         expect(page.locator("#source-version")).to_have_value("35")
         expect(picker).to_be_enabled()
+        # Hold the resumed PATCH while an enhanced form POST updates this draft.
+        held_chunks = []
+
+        def hold_chunk(route):
+            if route.request.method == "PATCH":
+                held_chunks.append(route)
+            else:
+                route.continue_()
+
+        page.route(pattern, hold_chunk)
+        page.evaluate("window.draftDocument = true")
         with page.expect_request(lambda req: req.method == "PATCH" and active["id"] in req.url
                                  and req.headers.get("upload-offset") == str(chunk), timeout=45000):
             picker.set_input_files(patch)
+        notes = "Saved while the patch was uploading"
+        page.locator("#notes").fill(notes)
+        page.get_by_role("button", name="Save changes").click()
+        expect(page.locator("[data-publish-notes]")).to_have_text(notes)
+        assert page.evaluate("window.draftDocument === true")
+        assert ci.manage("GET", path)["activeUpload"]["id"] == active["id"]
+        assert len(held_chunks) == 1
+        held_chunks[0].continue_()
         expect(page.locator("[data-remove-patch]")).to_be_visible(timeout=45000)
+        page.unroute(pattern, hold_chunk)
         ready = ci.manage("GET", path)
+        assert ready["lastUpload"]["id"] == active["id"] and ready["releaseNotes"] == notes
+        assert page.evaluate("window.draftDocument === true")
         assert ready["currentArtifact"] == attached
         assert ready["patches"][0]["artifact"]["sha256"].upper() == digest(patch)
+        remove_patch = page.locator("[data-remove-patch]")
+        remove_patch.click()
+        expect(remove_patch).to_have_count(0)
+        assert page.evaluate("window.draftDocument === true")
+        assert ci.manage("GET", path)["currentArtifact"] == attached
+        page.locator("#purpose").select_option("patch")
+        picker.set_input_files(patch)
+        expect(remove_patch).to_be_visible(timeout=45000)
         chooser.click()
         for installer in installers:
             page.locator(f'input[value="{installer}"]').check()

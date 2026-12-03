@@ -24,7 +24,7 @@
         {
             <div class="create-panel">
                 <h3>@T[IsResource ? "New resource release" : "New app build"]</h3>
-                <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="OnCreate">
+                <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="OnCreate" Enhance>
                     <div class="two-columns">
                         @if (!IsResource)
                         {

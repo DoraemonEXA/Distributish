@@ -43,7 +43,7 @@ else
         <aside class="admin-side">
             <section class="panel">
                 <h2>@T["Application"]</h2>
-                <EditForm Model="EditApp" FormName="edit-app" OnValidSubmit="UpdateAppAsync">
+                <EditForm Model="EditApp" FormName="edit-app" OnValidSubmit="UpdateAppAsync" Enhance>
                     <input type="hidden" name="EditApp.ExpectedRevision" value="@EditApp.ExpectedRevision" />
                     <div class="field"><label for="display-name">@T["Display name"]</label><InputText id="display-name" @bind-Value="EditApp.DisplayName" /></div>
                     @if (appError is not null) { <p class="form-error" role="alert">@appError</p> }
@@ -65,7 +65,7 @@ else
             <section class="panel">
                 <h2>@T["Channels"]</h2>
                 <div class="tag-list">@foreach (var channel in app.Channels) { <span>@channel</span> }</div>
-                <EditForm Model="NewChannel" FormName="create-channel" OnValidSubmit="CreateChannelAsync">
+                <EditForm Model="NewChannel" FormName="create-channel" OnValidSubmit="CreateChannelAsync" Enhance>
                     <div class="field"><label for="channel-id">@T["New channel ID"]</label><InputText id="channel-id" @bind-Value="NewChannel.Id" placeholder="beta" /></div>
                     @if (channelError is not null) { <p class="form-error" role="alert">@channelError</p> }
                     <button class="button button-secondary" type="submit">@T["Add channel"]</button>

@@ -18,7 +18,7 @@
     <section class="panel form-panel">
         <h2>@T["Create an application"]</h2>
         <p>@T["The permanent ID is used by browser URLs and CI. A stable channel and deterministic logo are created automatically."]</p>
-        <EditForm Model="NewApp" FormName="create-app" OnValidSubmit="CreateAppAsync">
+        <EditForm Model="NewApp" FormName="create-app" OnValidSubmit="CreateAppAsync" Enhance>
             <DataAnnotationsValidator />
             <div class="two-columns">
                 <div class="field">

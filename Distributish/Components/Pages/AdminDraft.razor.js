@@ -1,27 +1,58 @@
-let disposeCurrentPage = () => {};
+let currentPage;
+let navigating = false;
 let librariesPromise;
 
 async function start() {
-    disposeCurrentPage();
-    disposeCurrentPage = () => {};
     const root = document.getElementById("package-upload");
-    if (root) {
-        try {
-            await ensureLibraries();
-        } catch {
-            showRootError(root.dataset.copyLibraryError);
-            return;
+    if (currentPage && currentPage.root !== root) {
+        currentPage.dispose();
+        currentPage = undefined;
+    }
+    if (!root) return;
+
+    try {
+        await ensureLibraries();
+        if (root.isConnected) {
+            currentPage ??= initialize(root);
+            await currentPage.refresh();
         }
-        disposeCurrentPage = await initialize(root);
+    } catch (error) {
+        if (root.isConnected) {
+            const target = root.querySelector("[data-upload-error]");
+            target.textContent = currentPage ? error.message : root.dataset.copyLibraryError;
+            target.hidden = false;
+        }
     }
 }
 
-start().catch((error) => showRootError(error.message));
-window.Blazor.addEventListener("enhancedload", () => {
-    start().catch((error) => showRootError(error.message));
+start();
+window.Blazor.addEventListener("enhancednavigationstart", () => { navigating = true; });
+window.Blazor.addEventListener("enhancednavigationend", () => {
+    navigating = false;
+    start();
 });
 
-async function initialize(container) {
+function getReviewControls() {
+    return {
+        discardSummary: document.querySelector("[data-discard-file-summary]"),
+        build: document.getElementById("build"),
+        publishArtifact: document.querySelector("[data-publish-artifact]"),
+        publishNoArtifact: document.querySelector("[data-publish-no-artifact]"),
+        publishArtifactName: document.querySelector("[data-publish-artifact-name]"),
+        publishArtifactSize: document.querySelector("[data-publish-artifact-size]"),
+        publishArtifactSha: document.querySelector("[data-publish-artifact-sha]"),
+        publishRevision: document.querySelector("[data-publish-revision]"),
+        publishButton: document.querySelector("[data-publish-button]"),
+        publishUploadNotice: document.querySelector("[data-publish-upload-notice]"),
+        publishChannel: document.querySelector("[data-publish-channel]"),
+        publishTarget: document.querySelector("[data-publish-target]"),
+        publishVersion: document.querySelector("[data-publish-version]"),
+        publishBuild: document.querySelector("[data-publish-build]"),
+        publishNotes: document.querySelector("[data-publish-notes]"),
+    };
+}
+
+function initialize(container) {
     const elements = {
         file: container.querySelector("[data-package-file]"),
         fileLabel: container.querySelector("[data-file-label]"),
@@ -40,27 +71,10 @@ async function initialize(container) {
         progress: container.querySelector("[data-upload-progress]"),
         error: container.querySelector("[data-upload-error]"),
         success: container.querySelector("[data-upload-success]"),
-        discardSummary: document.querySelector("[data-discard-file-summary]"),
-        build: document.getElementById("build"),
-        publishArtifact: document.querySelector("[data-publish-artifact]"),
-        publishNoArtifact: document.querySelector("[data-publish-no-artifact]"),
-        publishArtifactName: document.querySelector("[data-publish-artifact-name]"),
-        publishArtifactSize: document.querySelector("[data-publish-artifact-size]"),
-        publishArtifactSha: document.querySelector("[data-publish-artifact-sha]"),
-        publishRevision: document.querySelector("[data-publish-revision]"),
-        publishButton: document.querySelector("[data-publish-button]"),
-        publishUploadNotice: document.querySelector("[data-publish-upload-notice]"),
-        publishChannel: document.querySelector("[data-publish-channel]"),
-        publishTarget: document.querySelector("[data-publish-target]"),
-        publishVersion: document.querySelector("[data-publish-version]"),
-        publishBuild: document.querySelector("[data-publish-build]"),
-        publishNotes: document.querySelector("[data-publish-notes]"),
     };
 
     const config = {
         draftId: container.dataset.draftId,
-        // Keep the server-rendered build as the publisher's reviewed upload target.
-        build: container.dataset.build,
         draftApi: container.dataset.draftApi,
         createApi: container.dataset.createApi,
         uploadApi: container.dataset.uploadApi,
@@ -75,19 +89,11 @@ async function initialize(container) {
     let hashing = false;
     let disposed = false;
     let suppressUploadError = false;
+    let requestedReviewRevision;
     const isResource = Boolean(container.dataset.resourceVersion);
     const purpose = document.getElementById("purpose");
     const patchFields = container.querySelector("[data-patch-fields]");
     if (purpose) purpose.onchange = () => { patchFields.hidden = purpose.value !== "patch"; };
-    for (const button of document.querySelectorAll("[data-remove-patch]")) {
-        button.onclick = async () => {
-            try {
-                await request(config.draftApi + "/patches/" + button.dataset.removePatch
-                    + "?expectedRevision=" + container.dataset.reviewRevision, { method: "DELETE" });
-                window.location.replace(window.location.pathname);
-            } catch (error) { showError(error.message); }
-        };
-    }
     const handleVisibilityChange = () => {
         if (document.visibilityState === "visible" && session && isProcessing(session.status)) {
             pollSession();
@@ -113,6 +119,8 @@ async function initialize(container) {
             hashing = true;
             setControlsDisabled(true);
             elements.selection.textContent = file.name;
+            // A save while hashing can change the reviewed build or resource version.
+            const target = selectedUploadTarget();
             const sha256 = await hashFile(file, (percent, processed) => {
                 if (disposed) {
                     return;
@@ -122,15 +130,15 @@ async function initialize(container) {
             if (disposed) {
                 return;
             }
-            session = await createSession(file, sha256);
+            const reserved = await createSession(file, sha256, target);
+            if (disposed) return;
+            session = reserved;
             if (normalizeStatus(session.status) === "uploading") {
-                await startUpload(file, sha256, session);
-            } else {
-                renderSession(session);
-                if (isProcessing(session.status)) {
-                    schedulePoll();
-                }
+                startUpload(file, sha256, session);
+            } else if (isProcessing(session.status)) {
+                schedulePoll();
             }
+            renderSession(session);
         } catch (error) {
             showError(error.status === 409 ? copy("fileMismatch") : error.message);
             setControlsDisabled(false);
@@ -195,22 +203,40 @@ async function initialize(container) {
 
     document.addEventListener("visibilitychange", handleVisibilityChange);
 
-    await loadDraft();
+    async function refresh() {
+        // The uploader is permanent for this draft. The surrounding forms are server-rendered.
+        Object.assign(elements, getReviewControls());
+        for (const button of document.querySelectorAll("[data-remove-patch]")) {
+            button.onclick = async () => {
+                try {
+                    await request(config.draftApi + "/patches/" + button.dataset.removePatch
+                        + "?expectedRevision=" + container.dataset.reviewRevision, { method: "DELETE" });
+                    await loadDraft();
+                } catch (error) { showError(error.message); }
+            };
+        }
+        await loadDraft();
+    }
 
     async function loadDraft() {
         const loadedDraft = await request(config.draftApi);
-        if (disposed || (draft && loadedDraft.revision < draft.revision)) {
+        const reviewedRevision = Number(container.dataset.reviewRevision);
+        if (disposed || loadedDraft.revision < reviewedRevision || (draft && loadedDraft.revision < draft.revision)) {
+            return;
+        }
+        if (isResource && loadedDraft.revision > reviewedRevision) {
+            // A form navigation already in flight will refresh the review when it completes.
+            if (!navigating && requestedReviewRevision !== loadedDraft.revision) {
+                requestedReviewRevision = loadedDraft.revision;
+                window.Blazor.navigateTo(location.href, { replaceHistoryEntry: true });
+            }
             return;
         }
         draft = loadedDraft;
-        if (isResource && String(draft.revision) !== container.dataset.reviewRevision) {
-            window.location.replace(window.location.pathname);
-            return;
-        }
+        if (purpose) purpose.disabled = Boolean(draft.activeUpload);
         if (purpose && draft.activeUpload) {
             const activePatch = draft.activeUpload.patch;
             purpose.value = activePatch ? "patch" : "full";
-            purpose.disabled = true;
             patchFields.hidden = !activePatch;
             if (activePatch) {
                 document.getElementById("source-version").value = container.dataset.activeSource;
@@ -221,6 +247,12 @@ async function initialize(container) {
         renderArtifact(draft.currentArtifact);
         updateBuildLock(Boolean(draft.currentArtifact || draft.activeUpload));
 
+        if (hashing || upload) {
+            // The local transfer owns the file, progress display and completion polling.
+            renderDiscardSummary();
+            renderPublishReview();
+            return;
+        }
         session = uploadToDisplay(draft);
         if (session) {
             renderSession(session);
@@ -234,8 +266,8 @@ async function initialize(container) {
         renderPublishReview();
     }
 
-    async function createSession(file, sha256) {
-        const target = isResource ? { resourceVersion: container.dataset.resourceVersion } : { build: config.build };
+    function selectedUploadTarget() {
+        const target = isResource ? { resourceVersion: container.dataset.resourceVersion } : { build: container.dataset.build };
         if (purpose?.value === "patch") {
             target.patch = {
                 sourceVersion: document.getElementById("source-version").value,
@@ -243,7 +275,11 @@ async function initialize(container) {
                 format: document.getElementById("patch-format").value.trim(),
             };
         }
-        const result = await request(config.createApi, {
+        return target;
+    }
+
+    function createSession(file, sha256, target) {
+        return request(config.createApi, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
@@ -253,11 +289,9 @@ async function initialize(container) {
                 ...target,
             }),
         });
-        renderSession(result);
-        return result;
     }
 
-    async function startUpload(file, sha256, uploadSession) {
+    function startUpload(file, sha256, uploadSession) {
         suppressUploadError = false;
         const options = {
             endpoint: uploadSession.uploadUrl,
@@ -295,6 +329,7 @@ async function initialize(container) {
                 if (disposed || session?.id !== uploadSession.id) {
                     return;
                 }
+                upload = undefined;
                 renderStatus(copy("verifying"), 100, file.size, file.size, "");
                 pollSession();
             },
@@ -417,7 +452,7 @@ async function initialize(container) {
         );
         elements.cancel.hidden = !isProcessing(status);
         elements.selection.textContent = value.fileName ?? elements.selection.textContent;
-        elements.file.disabled = status === "verifying" || status === "waitingretry";
+        elements.file.disabled = Boolean(upload) || status === "verifying" || status === "waitingretry";
         elements.fileLabel.closest("label")?.classList.toggle("is-disabled", elements.file.disabled);
         updateBuildLock(isProcessing(status) || Boolean(draft?.currentArtifact));
         renderDiscardSummary();
@@ -473,6 +508,7 @@ async function initialize(container) {
     }
 
     function renderPublishReview() {
+        if (draft && draft.revision < Number(container.dataset.reviewRevision)) return;
         const artifact = draft?.currentArtifact;
         const uploadActive = Boolean(session && isProcessing(session.status));
         if (draft) {
@@ -584,13 +620,15 @@ async function initialize(container) {
         );
     }
 
-    return () => {
+    function dispose() {
         disposed = true;
         suppressUploadError = true;
         window.clearTimeout(pollTimer);
         document.removeEventListener("visibilitychange", handleVisibilityChange);
         upload?.abort().catch(() => {});
-    };
+    }
+
+    return { root: container, refresh, dispose };
 }
 
 function ensureLibraries() {
@@ -694,12 +732,4 @@ function formatBytes(value) {
         maximumFractionDigits: unit === 0 ? 0 : 1,
     }).format(amount);
     return formatted + " " + units[unit];
-}
-
-function showRootError(message) {
-    const target = document.querySelector("[data-upload-error]");
-    if (target) {
-        target.textContent = message;
-        target.hidden = false;
-    }
 }

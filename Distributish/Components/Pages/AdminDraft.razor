@@ -34,7 +34,7 @@ else
     </header>
 
     <section class="panel upload-panel" data-release-kind="@ReleaseKind"
-             id="package-upload"
+             id="package-upload" data-permanent="@DraftId"
              data-draft-id="@DraftId"
              data-build="@draft.Build"
              data-resource-version="@draft.ResourceVersion"
@@ -126,7 +126,7 @@ else
             }
             else
             {
-                <EditForm Model="Selection" FormName="resource-selection" OnValidSubmit="SaveSelectionAsync">
+                <EditForm Model="Selection" FormName="resource-selection" OnValidSubmit="SaveSelectionAsync" Enhance>
                     <input type="hidden" name="Selection.ExpectedRevision" value="@Selection.ExpectedRevision" />
                     <details><summary>@T["Choose compatible installers"] (@(draft.CompatibleInstallers?.Count ?? 0))</summary>
                         @foreach (var installer in eligible)
@@ -174,7 +174,7 @@ else
             </div>
         </dl>
         <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact is not null)">@T[IsResource ? "Attach a full resource pack before publishing." : "Attach a ready installer before publishing."]</p>
-        <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync">
+        <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync" Enhance>
             <input type="hidden" name="Publish.ExpectedRevision" value="@Publish.ExpectedRevision" data-publish-revision />
             <p class="notice" data-publish-upload-notice hidden="@(draft.ActiveUpload is null)">@T["Cancel the active upload or wait for it to finish before publishing."]</p>
             @if (publishError is not null) { <p class="form-error" role="alert">@publishError</p> }
@@ -199,7 +199,7 @@ else
                     <p>@T["Review the saved values and your form, then submit again to overwrite revision {0}.", currentAfterConflict.Revision]</p>
                 </div>
             }
-            <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync">
+            <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync" Enhance>
                 <input type="hidden" name="Edit.ExpectedRevision" value="@Edit.ExpectedRevision" />
                 <div class="two-columns">
                     @if (!IsResource) { <div class="field"><label for="version">@T["Display version"]</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div> }
@@ -221,7 +221,7 @@ else
             <p class="discard-file-summary" data-discard-file-summary>@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]</p>
             <details open="@(discardError is not null)">
                 <summary>@T["Review and confirm"]</summary>
-                <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync">
+                <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync" Enhance>
                     <input type="hidden" name="Discard.ExpectedRevision" value="@Discard.ExpectedRevision" />
                     @if (discardError is not null) { <p class="form-error" role="alert">@discardError</p> }
                     <button class="button button-danger" type="submit">@T[IsResource ? "Discard resource {0}" : "Discard build {0}", draft.ResourceVersion ?? draft.Build]</button>

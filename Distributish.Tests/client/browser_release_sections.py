@@ -3,10 +3,29 @@ from playwright.sync_api import expect
 
 
 def check_release_sections(page, ci, package):
-    ci.manage("POST", "/apps", json={"id": "release-ui", "displayName": "Release UI"})
     overview = ci.base + "/admin/apps/release-ui"
     runtime = "runtime-" + "a" * 85
-    page.goto(overview)
+    page.goto(ci.base + "/admin?create=true")
+    page.evaluate("window.adminFormDocument = true")
+    page.locator("#app-id").fill("release-ui")
+    page.locator("#app-name").fill("Release tools")
+    page.get_by_role("button", name="Create application").click()
+    page.wait_for_url(overview)
+    assert page.evaluate("window.adminFormDocument === true")
+
+    page.locator("#display-name").fill("Release UI")
+    page.get_by_role("button", name="Save name").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("Release UI")
+    assert page.evaluate("window.adminFormDocument === true")
+    page.locator("#channel-id").fill("invalid channel")
+    page.get_by_role("button", name="Add channel").click()
+    expect(page.locator("form [role=alert]")).to_contain_text("lowercase")
+    expect(page.locator("#channel-id")).to_have_value("invalid channel")
+    assert page.evaluate("window.adminFormDocument === true")
+    page.locator("#channel-id").fill("testing")
+    page.get_by_role("button", name="Add channel").click()
+    expect(page.locator(".tag-list")).to_contain_text("testing")
+    assert page.evaluate("window.adminFormDocument === true")
 
     builds = page.get_by_role("region", name="App builds", exact=True)
     resources = page.get_by_role("region", name="Resources", exact=True)
@@ -18,6 +37,7 @@ def check_release_sections(page, ci, package):
     page.get_by_label("Build", exact=True).fill("1")
     page.get_by_role("button", name="Save app build draft").click()
     expect(page.get_by_role("heading", level=1)).to_have_text("App build 1")
+    assert page.evaluate("window.adminFormDocument === true")
     build_editor = page.url
 
     page.goto(overview)
@@ -61,9 +81,11 @@ def check_release_sections(page, ci, package):
     page.locator("button[name=culture]").click()
     expect(page.locator("html")).to_have_attribute("lang", "en")
     page.goto(build_editor)
+    page.evaluate("window.adminFormDocument = true")
     page.locator("[data-package-file]").set_input_files(package)
     page.get_by_role("button", name="Publish build 1", exact=True).click()
     page.wait_for_url("**/releases/*")
+    assert page.evaluate("window.adminFormDocument === true")
     release_url = page.url
     page.goto(resource_editor)
     page.locator("[data-package-file]").set_input_files(package)
@@ -74,6 +96,16 @@ def check_release_sections(page, ci, package):
     page.wait_for_url(overview)
     expect(builds.get_by_role("link", name="Open store page")).to_be_visible()
     expect(resources.get_by_role("link", name="Open store page")).to_have_count(0)
+    disposable = ci.manage("POST", "/drafts", json={
+        "appId": "release-ui", "channelId": "testing", "platform": "windows",
+        "architecture": "x64", "displayVersion": "preview", "build": 1,
+    })
+    page.goto(ci.base + "/admin/drafts/" + disposable["id"])
+    page.evaluate("window.adminFormDocument = true")
+    page.get_by_text("Review and confirm", exact=True).click()
+    page.get_by_role("button", name="Discard build 1").click()
+    page.wait_for_url(overview)
+    assert page.evaluate("window.adminFormDocument === true")
     release = builds.get_by_role("link", name="App build 1", exact=False)
     expect(release).to_contain_text("View release")
     release.click()
