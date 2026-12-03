@@ -1,0 +1,49 @@
+@using Distributish.Storage
+
+<details class="release-history">
+    <summary>@T["Recent history"] <span class="count">@Entries.Count</span></summary>
+    @if (Entries.Count == 0)
+    {
+        <p>@T["No recent history."]</p>
+    }
+    else
+    {
+        <ul>
+            @foreach (var entry in Entries)
+            {
+                var changed = new DateTimeOffset(entry.ChangedUtcTicks, TimeSpan.Zero);
+                var expires = new DateTimeOffset(entry.ExpiresUtcTicks, TimeSpan.Zero);
+                <li>
+                    <div class="identity">
+                        <strong>@(entry.ResourceVersion is long version ? T["Resource pack {0}", version] : T["App build {0}", entry.DisplayVersion])</strong>
+                        <span class="badge" data-status="@entry.Status"><span aria-hidden="true">@Icon(entry.Status)</span> @T[entry.Status.ToString()]</span>
+                    </div>
+                    <small>@(entry.ResourceVersion.HasValue ? T["Runtime {0}", entry.RuntimeVersion] : T["build {0}", entry.Build]) · @entry.ChannelId · @entry.Platform / @entry.Architecture</small>
+                    <p>@Reason(entry)</p>
+                    <small><time datetime="@changed.ToString("O")">@T["Changed {0:g} UTC", changed]</time> ·
+                        <time datetime="@expires.ToString("O")">@T["Expires {0:g} UTC", expires]</time></small>
+                </li>
+            }
+        </ul>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<ReleaseHistoryEntry> Entries { get; set; } = [];
+
+    private static string Icon(ReleaseHistoryStatus status) => status switch
+    {
+        ReleaseHistoryStatus.Stale => "◷",
+        ReleaseHistoryStatus.Invalid => "⚠",
+        _ => "×"
+    };
+
+    private string Reason(ReleaseHistoryEntry item) => item.Status switch
+    {
+        ReleaseHistoryStatus.Stale => T[item.ResourceVersion.HasValue
+            ? "Five newer resource packs were published in this channel."
+            : "Five newer builds were published in this channel."],
+        ReleaseHistoryStatus.Invalid => T["Build {0} was deleted. This pack has no remaining compatible builds.", item.DeletedBuild],
+        _ => T["Deleted by an administrator."]
+    };
+}

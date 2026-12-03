@@ -381,7 +381,10 @@ public sealed class UploadMaintenanceService(
     private async Task CollectOrphansAsync(CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var retired = db.Releases.Where(release => release.IsDiscarded && release.PublishedAtUtc != null);
+        var now = timeProvider.GetUtcNow().UtcTicks;
+        await db.ReleaseHistory.Where(entry => entry.ExpiresUtcTicks <= now).ExecuteDeleteAsync(cancellationToken);
+        var retired = db.Releases.Where(release => release.IsDiscarded && release.PublishedAtUtc != null
+            && !db.ReleaseHistory.Any(entry => entry.ReleaseId == release.Id && entry.Status == ReleaseHistoryStatus.Invalid));
         var retiredIds = await retired.Select(release => release.Id).ToListAsync(cancellationToken);
         foreach (var releaseId in retiredIds)
         {

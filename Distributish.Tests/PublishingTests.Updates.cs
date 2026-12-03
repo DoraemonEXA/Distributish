@@ -192,6 +192,10 @@ public sealed partial class PublishingTests
         await RunMaintenance(host);
         Assert.Equal(HttpStatusCode.NotFound, (await ci.GetAsync($"/releases/{newer.Id}")).StatusCode);
         Assert.Equal("update", (await ci.GetFromJsonAsync<JsonElement>(Updates + "121&runtime_version=R")).GetProperty("status").GetString());
+        using var scope = host.Services.CreateScope();
+        var history = await scope.ServiceProvider.GetRequiredService<ReleaseManagementService>().GetHistoryAsync("demo");
+        foreach (var id in new[] { old.Id, newer.Id, first.Id })
+            Assert.Contains(history, h => h.ReleaseId == id && h.Status == ReleaseHistoryStatus.Stale);
     }
 
     [Fact]

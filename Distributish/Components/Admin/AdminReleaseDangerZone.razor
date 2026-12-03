@@ -1,0 +1,169 @@
+@using Distributish.Storage
+@inject ReleaseManagementService Releases
+
+<details id="danger-zone" class="panel danger-zone" open="@(ReviewId != null || Feedback != null)">
+    <summary>@T["Danger Zone"]</summary>
+    @if (Feedback == "complete")
+    {
+        <p class="form-success" role="status">@T["Release removed."]</p>
+    }
+    @if (error != null)
+    {
+        <p class="form-error" role="alert">@error</p>
+    }
+    @if (review == null)
+    {
+        @if (options.Count == 0)
+        {
+            <p>@T["No releases available to delete."]</p>
+        }
+        else
+        {
+            <form method="get" action="@(AppUrl + "#danger-zone")">
+                <div class="field">
+                    <label for="delete-release">@T["Release to delete"]</label>
+                    <select id="delete-release" name="review" required>
+                        <option value="">@T["Select a release"]</option>
+                        @foreach (var group in options.GroupBy(o => o.IsResource).OrderBy(g => g.Key))
+                        {
+                            <optgroup label="@T[group.Key ? "Resources" : "App builds"]">
+                                @foreach (var option in group)
+                                {
+                                    <option value="@option.Id">@option.Label@(duplicateLabels.Contains(option.Label) ? $" · {option.Id}" : "")</option>
+                                }
+                            </optgroup>
+                        }
+                    </select>
+                </div>
+                <button class="button button-secondary" type="submit">@T["Review deletion"]</button>
+            </form>
+        }
+    }
+    else
+    {
+        var version = review.ResourceVersion ?? review.Build;
+        <h3>@(review.ResourceVersion.HasValue ? T["Resource pack {0}", version] : T["App build {0}", review.DisplayVersion])</h3>
+        <p>@T[review.State.ToString()] · @(review.ResourceVersion.HasValue ? T["Runtime {0}", review.Runtime] : T["build {0}", review.Build]) · @review.Channel · @review.Platform / @review.Architecture</p>
+        <small>@T["Release ID"] · <code>@review.Id</code></small>
+        @if (review.LastInstaller)
+        {
+            <p class="warning">@T["This is the last published installer for this target."]</p>
+        }
+        @if (review.State == DeletionState.Published)
+        {
+            <p>@T["Its public links will stop working immediately."]</p>
+        }
+        @if (review.State == DeletionState.Invalid)
+        {
+            <p>@T["Its private files will be queued for cleanup."]</p>
+        }
+        @if (review.Upload != null)
+        {
+            <p>@T["Discarding this draft cancels the upload of {0}.", review.Upload]</p>
+        }
+        @if (review.FullFile != null)
+        {
+            <p>@T[review.ResourceVersion.HasValue ? "Current full resource pack" : "Current package"] · @review.FullFile</p>
+        }
+        @if (review.Patches.Count > 0)
+        {
+            <h4>@T["Resource patches"]</h4>
+            <ul>
+                @foreach (var patch in review.Patches)
+                {
+                    <li>@patch.Artifact.FileName · @patch.Source.SourceVersion → @version · @patch.Source.Format</li>
+                }
+            </ul>
+        }
+        @if (review.ResourceVersion.HasValue)
+        {
+            <p>@T["Compatible installers"] · @(review.CompatibleBuilds.Count == 0 ? T["None"] : string.Join(", ", review.CompatibleBuilds))</p>
+        }
+        @if (review.Resources.Count > 0)
+        {
+            <h4>@T["Affected resources"]</h4>
+            <ul>
+                @foreach (var item in review.Resources)
+                {
+                    <li>@T["Resource pack {0}", item.Version] · @T["Runtime {0}", item.Runtime] · <strong>@ImpactText(item.Impact)</strong></li>
+                }
+            </ul>
+        }
+        <form method="post" action="@($"{AppUrl}/releases/{review.Id}/delete")">
+            <AntiforgeryToken />
+            <input type="hidden" name="reviewed" value="@review.Fingerprint()" />
+            @if (review.State != DeletionState.Draft)
+            {
+                <div class="field">
+                    <label for="delete-confirmation">@T[review.ResourceVersion.HasValue
+                        ? "Type resource version {0} to confirm deletion." : "Type build number {0} to confirm deletion.", version]</label>
+                    <input id="delete-confirmation" name="confirmation" inputmode="numeric" autocomplete="off" required />
+                </div>
+            }
+            <div class="actions">
+                <a class="button button-secondary" href="@AppUrl#danger-zone">@T["Cancel"]</a>
+                <button class="button button-danger" type="submit">@(review.State == DeletionState.Draft ? T["Discard draft"]
+                    : T[review.ResourceVersion.HasValue ? "Delete resource {0}" : "Delete build {0}", version])</button>
+            </div>
+        </form>
+    }
+</details>
+
+@code {
+    [Parameter, EditorRequired] public string AppId { get; set; } = "";
+    [Parameter] public IReadOnlyList<DraftView> Drafts { get; set; } = [];
+    [Parameter] public IReadOnlyList<PublishedReleaseView> Builds { get; set; } = [];
+    [Parameter] public IReadOnlyList<PublishedReleaseView> Resources { get; set; } = [];
+    [Parameter] public IReadOnlyList<ReleaseHistoryEntry> History { get; set; } = [];
+    [SupplyParameterFromQuery(Name = "review")] public string? ReviewId { get; set; }
+    [SupplyParameterFromQuery(Name = "deletion")] public string? Feedback { get; set; }
+
+    private string AppUrl => $"/admin/apps/{Uri.EscapeDataString(AppId)}";
+    private sealed record Option(Guid Id, bool IsResource, string Label);
+    private readonly List<Option> options = [];
+    private HashSet<string> duplicateLabels = [];
+    private DeletionReview? review;
+    private string? error;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        options.Clear();
+        foreach (var d in Drafts)
+            AddOption(d.Id, d.DisplayVersion, d.Build, d.ResourceVersion, d.RuntimeVersion, d.ChannelId, d.Platform, d.Architecture, "Draft");
+        foreach (var r in Builds.Concat(Resources))
+            AddOption(r.Id, r.DisplayVersion, r.Build, r.ResourceVersion, r.RuntimeVersion, r.ChannelId, r.Platform, r.Architecture, "Published");
+        foreach (var h in History.Where(h => h.Status == ReleaseHistoryStatus.Invalid))
+            AddOption(h.ReleaseId, h.DisplayVersion, h.Build, h.ResourceVersion, h.RuntimeVersion, h.ChannelId, h.Platform, h.Architecture, "Invalid");
+        duplicateLabels = options.GroupBy(o => o.Label).Where(group => group.Count() > 1).Select(group => group.Key).ToHashSet();
+
+        review = null;
+        error = Feedback switch
+        {
+            "changed" => T["The release or its affected resources changed. Review the current impact."],
+            "confirmation" => T["Enter the displayed version to confirm deletion."],
+            _ => null
+        };
+        if (Guid.TryParse(ReviewId, out var id))
+        {
+            try { review = await Releases.ReviewDeletionAsync(AppId, id); }
+            catch (ManagementNotFoundException ex) { error = ManagementFeedback.Localize(T, ex); }
+        }
+        else if (ReviewId != null)
+            error = T["This release is no longer available for deletion."];
+    }
+
+    private void AddOption(Guid id, string display, long build, long? resource, string? runtime,
+        string channel, string platform, string architecture, string state)
+    {
+        var title = resource.HasValue ? T["Resource pack {0}", resource] : T["App build {0}", display];
+        var target = resource.HasValue ? T["Runtime {0}", runtime] : T["build {0}", build];
+        options.Add(new(id, resource.HasValue, $"{title} · {target} · {channel} · {platform} / {architecture} · {T[state]}"));
+    }
+
+    private string ImpactText(ResourceImpact impact) => impact switch
+    {
+        ResourceImpact.BecomesInvalid => T["Becomes invalid and unavailable for download"],
+        ResourceImpact.RemainsAvailable => T["Stays available to its other builds"],
+        _ => T["Build removed from draft selection"]
+    };
+}

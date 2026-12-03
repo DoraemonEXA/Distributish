@@ -84,3 +84,66 @@ def check_release_sections(page, ci, package):
     manifest.click()
     page.wait_for_url("**/manifest.json")
     assert page.request.get(page.url).json()["runtime_version"] == runtime
+
+    page.goto(overview)
+    zone = page.locator("#danger-zone")
+    build_id = build_editor.rsplit("/", 1)[1]
+    resource_id = resource_editor.rsplit("/", 1)[1]
+    zone.locator("summary").click()
+    zone.locator("select").select_option(build_id)
+    zone.get_by_role("button", name="Review deletion").click()
+    expect(zone).to_contain_text("Becomes invalid")
+    expect(zone).to_contain_text("last published installer")
+    zone.get_by_role("link", name="Cancel").click()
+    expect(release).to_be_visible()
+    zone.locator("summary").click()
+    zone.locator("select").select_option(build_id)
+    zone.get_by_role("button", name="Review deletion").click()
+    form = zone.locator("form")
+    missing_token = page.request.post(ci.base + form.get_attribute("action"), form={
+        "reviewed": form.locator("[name=reviewed]").input_value(), "confirmation": "1"})
+    assert missing_token.status == 400
+    zone.get_by_label("Type build number 1").fill("2")
+    zone.get_by_role("button", name="Delete build 1").click()
+    expect(zone.get_by_role("alert")).to_contain_text("Enter the displayed version")
+    zone.locator("[name=confirmation]").fill("1")
+    zone.get_by_role("button", name="Delete build 1").click()
+    expect(zone.get_by_role("status")).to_have_text("Release removed.")
+
+    for width in (1440, 390):
+        page.set_viewport_size({"width": width, "height": 900})
+        for language, deleted, invalid in [("en", "Deleted", "Invalid"), ("zh-CN", "已删除", "已失效")]:
+            page.goto(overview)
+            if page.locator("html").get_attribute("lang") != language:
+                page.locator("button[name=culture]").click()
+            for section, status in [("#app-builds", deleted), ("#resources", invalid)]:
+                history = page.locator(section + " .release-history")
+                expect(history.locator("summary")).to_contain_text("1")
+                history.locator("summary").click()
+                expect(history.locator(".badge")).to_contain_text(status)
+                expect(history.locator("time")).to_have_count(2)
+                expect(history.locator("a")).to_have_count(0)
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            zone.locator("summary").click()
+            zone.locator("select").select_option(resource_id)
+            zone.get_by_role("button").click()
+            expect(zone.get_by_label("Type resource version 1" if language == "en" else "输入资源版本号 1")).to_be_visible()
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+    zone.locator("[name=confirmation]").fill("1")
+    zone.get_by_role("button", name="删除资源 1").click()
+    expect(zone.get_by_role("status")).to_have_text("已移除该版本。")
+    target = dict(appId="release-ui", channelId="stable", platform="windows", architecture="x64")
+    for build in range(2, 8):
+        draft = ci.manage("POST", "/drafts", json={**target, "build": build, "displayVersion": str(build)})
+        ci.upload(draft, package)
+        ci.publish(draft)
+    for language, status in [("zh-CN", "已过期"), ("en", "Stale")]:
+        page.goto(overview)
+        if page.locator("html").get_attribute("lang") != language:
+            page.locator("button[name=culture]").click()
+        history = builds.locator(".release-history") if language == "en" else page.locator("#app-builds .release-history")
+        expect(history.locator("summary")).to_contain_text("2")
+        history.locator("summary").click()
+        expect(history.locator("[data-status=Stale]")).to_contain_text(status)
+    print("Edge: verified deletion, cancellation, antiforgery, and Stale, Invalid and Deleted history in English and Chinese.")

@@ -388,8 +388,16 @@ public sealed partial class ReleaseManagementService(
         {
             await ThrowDraftUpdateFailureAsync(db, id, expectedRevision, cancellationToken);
         }
-        var now = timeProvider.GetUtcNow();
-        if (release!.ActiveUploadSessionId is { } uploadId)
+        await DiscardDraftAsync(db, release!, timeProvider.GetUtcNow(), cancellationToken);
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        uploadManagement.RequestMaintenance();
+    }
+
+    private static async Task DiscardDraftAsync(DistributishDbContext db, ReleaseDraft release,
+        DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (release.ActiveUploadSessionId is { } uploadId)
         {
             var upload = await db.UploadSessions
                 .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
@@ -401,15 +409,12 @@ public sealed partial class ReleaseManagementService(
                 upload.UpdatedAtUtc = now;
             }
         }
-        await db.ResourcePatches.Where(p => p.ReleaseId == id).ExecuteDeleteAsync(cancellationToken);
+        await db.ResourcePatches.Where(p => p.ReleaseId == release.Id).ExecuteDeleteAsync(cancellationToken);
         release.IsDiscarded = true;
         release.ActiveUploadSessionId = null;
         release.CurrentArtifactId = null;
         release.Revision++;
         release.UpdatedAtUtc = now;
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
-        uploadManagement.RequestMaintenance();
     }
 
     public async Task<LogoContent> GetLogoAsync(string appId, CancellationToken cancellationToken = default)

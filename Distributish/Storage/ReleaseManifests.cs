@@ -120,7 +120,8 @@ public sealed class ReleaseManifests(DataRootOptions storage, IConfiguration con
         // Writers create the files while holding the same SQLite write lock. Orphans include
         // files flushed before an interrupted publish and files left by retired releases.
         await using var sweep = await db.Database.BeginTransactionAsync(ct);
-        var keys = await db.Releases.AsNoTracking().Where(r => r.ManifestKey != null && !r.IsDiscarded)
+        var keys = await db.Releases.AsNoTracking().Where(r => r.ManifestKey != null && (!r.IsDiscarded ||
+            db.ReleaseHistory.Any(entry => entry.ReleaseId == r.Id && entry.Status == ReleaseHistoryStatus.Invalid)))
             .Select(r => r.ManifestKey!.Value).ToListAsync(ct);
         var keep = keys.ToHashSet();
         foreach (var path in Directory.EnumerateFiles(storage.ManifestsPath))

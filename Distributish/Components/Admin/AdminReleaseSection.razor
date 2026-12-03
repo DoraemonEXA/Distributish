@@ -48,7 +48,7 @@
             </div>
         }
 
-        @if (!Drafts.Any() && Published.Count == 0)
+        @if (!Drafts.Any() && Published.Count == 0 && History.Count == 0)
         {
             <p class="empty">@T[IsResource ? "No resource releases yet." : "No app builds yet."]</p>
         }
@@ -83,6 +83,7 @@
                                  Platform="@release.Platform" Architecture="@release.Architecture" PublishedAt="@release.PublishedAtUtc" />
             }
         }
+        <AdminReleaseHistory Entries="@History" />
     </div>
 </section>
 
@@ -91,6 +92,7 @@
     [Parameter] public bool IsResource { get; set; }
     [Parameter, EditorRequired] public IEnumerable<DraftView> Drafts { get; set; } = [];
     [Parameter, EditorRequired] public IReadOnlyList<PublishedReleaseView> Published { get; set; } = [];
+    [Parameter] public IReadOnlyList<ReleaseHistoryEntry> History { get; set; } = [];
     [Parameter] public AdminApp.NewDraftModel? NewDraft { get; set; }
     [Parameter] public EventCallback<EditContext> OnCreate { get; set; }
     [Parameter] public string? Error { get; set; }

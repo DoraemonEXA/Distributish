@@ -249,6 +249,63 @@ namespace Distributish.Storage.Migrations
                     b.ToTable("Releases", (string)null);
                 });
 
+            modelBuilder.Entity("Distributish.Storage.ReleaseHistoryEntry", b =>
+                {
+                    b.Property<Guid>("ReleaseId")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AppId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Architecture")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Build")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<long>("ChangedUtcTicks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ChannelId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("DeletedBuild")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("DisplayVersion")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("ExpiresUtcTicks")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Platform")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("ResourceVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("RuntimeVersion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ReleaseId");
+
+                    b.HasIndex("ExpiresUtcTicks");
+
+                    b.HasIndex("AppId", "ExpiresUtcTicks");
+
+                    b.ToTable("ReleaseHistory");
+                });
+
             modelBuilder.Entity("Distributish.Storage.ResourcePatch", b =>
                 {
                     b.Property<Guid>("ReleaseId")

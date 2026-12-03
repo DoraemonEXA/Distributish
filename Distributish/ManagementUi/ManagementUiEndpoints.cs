@@ -1,5 +1,6 @@
 using Distributish.Storage;
 using Distributish.Localization;
+using Distributish.Security;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Distributish.ManagementUi;
@@ -8,6 +9,9 @@ public static class ManagementUiEndpoints
 {
     public static IEndpointRouteBuilder MapManagementUiEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/admin/apps/{appId}/releases/{id:guid}/delete", DeleteReleaseAsync)
+            .RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
+            .ExcludeFromDescription();
         endpoints.MapPost(
                 "/admin/apps/{appId}/logo",
                 async Task<IResult> (
@@ -32,5 +36,26 @@ public static class ManagementUiEndpoints
             .RequireAuthorization();
 
         return endpoints;
+    }
+
+    private static async Task<IResult> DeleteReleaseAsync(string appId, Guid id, [FromForm] string reviewed,
+        [FromForm] string? confirmation, ReleaseManagementService releases, CancellationToken ct)
+    {
+        var appUrl = $"/admin/apps/{Uri.EscapeDataString(appId)}";
+        try
+        {
+            await releases.DeleteReleaseAsync(appId, id, reviewed, confirmation, ct);
+            return Results.LocalRedirect($"{appUrl}?deletion=complete#danger-zone");
+        }
+        catch (ManagementException error) when (error is ManagementNotFoundException or ManagementConflictException or ManagementValidationException)
+        {
+            var feedback = error switch
+            {
+                ManagementNotFoundException => "unavailable",
+                ManagementConflictException => "changed",
+                _ => "confirmation"
+            };
+            return Results.LocalRedirect($"{appUrl}?review={id}&deletion={feedback}#danger-zone");
+        }
     }
 }

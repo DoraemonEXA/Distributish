@@ -242,7 +242,6 @@
     <data name="Open store page" xml:space="preserve"><value>打开商店页面</value></data>
     <data name="No releases from this application have been published." xml:space="preserve"><value>此应用尚未发布任何版本。</value></data>
     <data name="Publish release" xml:space="preserve"><value>发布版本</value></data>
-    <data name="Review this release and its installer. Publishing makes them public and cannot be undone." xml:space="preserve"><value>请核对此版本及其安装包。发布后内容将公开，且无法撤销。</value></data>
     <data name="Target" xml:space="preserve"><value>发布目标</value></data>
     <data name="Installer" xml:space="preserve"><value>安装包</value></data>
     <data name="Attach a ready installer before publishing." xml:space="preserve"><value>发布前请先关联一个已就绪的安装包。</value></data>
@@ -324,4 +323,41 @@
     <data name="Edit app build" xml:space="preserve"><value>编辑应用构建</value></data>
     <data name="Resource version is required." xml:space="preserve"><value>请填写资源版本。</value></data>
     <data name="{0} Review the current target and resource version, then confirm again." xml:space="preserve"><value>{0} 请核对当前发布目标和资源版本，再次确认。</value></data>
+    <data name="Danger Zone" xml:space="preserve"><value>危险操作区</value></data>
+    <data name="Release removed." xml:space="preserve"><value>已移除该版本。</value></data>
+    <data name="No releases available to delete." xml:space="preserve"><value>当前没有可删除的版本。</value></data>
+    <data name="Release to delete" xml:space="preserve"><value>待删除的版本</value></data>
+    <data name="Select a release" xml:space="preserve"><value>选择版本</value></data>
+    <data name="Review deletion" xml:space="preserve"><value>核对删除影响</value></data>
+    <data name="This is the last published installer for this target." xml:space="preserve"><value>这是该目标最后一个已发布的安装包。</value></data>
+    <data name="Its public links will stop working immediately." xml:space="preserve"><value>删除后，该版本的公开链接将立即失效。</value></data>
+    <data name="Its private files will be queued for cleanup." xml:space="preserve"><value>该版本的私有文件将进入清理队列。</value></data>
+    <data name="Discarding this draft cancels the upload of {0}." xml:space="preserve"><value>丢弃草稿将取消文件“{0}”的上传。</value></data>
+    <data name="Release ID" xml:space="preserve"><value>发布 ID</value></data>
+    <data name="Resource patches" xml:space="preserve"><value>资源补丁</value></data>
+    <data name="None" xml:space="preserve"><value>无</value></data>
+    <data name="Affected resources" xml:space="preserve"><value>受影响的资源</value></data>
+    <data name="Type resource version {0} to confirm deletion." xml:space="preserve"><value>输入资源版本号 {0} 以确认删除。</value></data>
+    <data name="Type build number {0} to confirm deletion." xml:space="preserve"><value>输入构建号 {0} 以确认删除。</value></data>
+    <data name="Delete resource {0}" xml:space="preserve"><value>删除资源 {0}</value></data>
+    <data name="Delete build {0}" xml:space="preserve"><value>删除构建 {0}</value></data>
+    <data name="Cancel" xml:space="preserve"><value>取消</value></data>
+    <data name="Becomes invalid and unavailable for download" xml:space="preserve"><value>将失效并停止提供下载</value></data>
+    <data name="Stays available to its other builds" xml:space="preserve"><value>其他兼容构建仍可使用</value></data>
+    <data name="Build removed from draft selection" xml:space="preserve"><value>将从草稿的兼容构建中移除</value></data>
+    <data name="The release or its affected resources changed. Review the current impact." xml:space="preserve"><value>版本或关联资源已变更，请重新核对删除影响。</value></data>
+    <data name="Enter the displayed version to confirm deletion." xml:space="preserve"><value>请输入上方显示的版本号以确认删除。</value></data>
+    <data name="This release is no longer available for deletion." xml:space="preserve"><value>该版本已不可删除。</value></data>
+    <data name="Recent history" xml:space="preserve"><value>近期记录</value></data>
+    <data name="Stale" xml:space="preserve"><value>已过期</value></data>
+    <data name="Invalid" xml:space="preserve"><value>已失效</value></data>
+    <data name="Deleted" xml:space="preserve"><value>已删除</value></data>
+    <data name="Changed {0:g} UTC" xml:space="preserve"><value>状态变更于 {0:g} UTC</value></data>
+    <data name="Expires {0:g} UTC" xml:space="preserve"><value>记录保留至 {0:g} UTC</value></data>
+    <data name="Five newer resource packs were published in this channel." xml:space="preserve"><value>此渠道已发布五个更新的资源包。</value></data>
+    <data name="Five newer builds were published in this channel." xml:space="preserve"><value>此渠道已发布五个更新的构建。</value></data>
+    <data name="Build {0} was deleted. This pack has no remaining compatible builds." xml:space="preserve"><value>构建 {0} 已删除。此资源包已无兼容构建。</value></data>
+    <data name="Deleted by an administrator." xml:space="preserve"><value>管理员已删除此版本。</value></data>
+    <data name="No recent history." xml:space="preserve"><value>暂无近期记录。</value></data>
+    <data name="Review the installer and release details before making them public." xml:space="preserve"><value>请在公开发布前核对安装包和版本信息。</value></data>
 </root>

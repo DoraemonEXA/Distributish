@@ -1,0 +1,13 @@
+.release-history { margin-top: 1.2rem; border-top: 1px solid var(--line); }
+summary { padding: .85rem 0 .15rem; font-weight: 650; cursor: pointer; }
+.count { margin-left: .35rem; padding: .1rem .5rem; border-radius: 1rem; background: var(--surface-raised); font-size: .8rem; }
+ul { margin: .75rem 0 0; padding: 0; list-style: none; }
+li { padding: .8rem 1rem; border-left: 3px solid var(--line); background: var(--paper); overflow-wrap: anywhere; }
+li + li { margin-top: .5rem; }
+.identity { display: flex; align-items: baseline; flex-wrap: wrap; gap: .5rem; }
+.badge { padding: .05rem .5rem; border-radius: .35rem; font-size: .8rem; font-weight: 700; }
+[data-status="Stale"] { color: #435047; background: #e1e6df; }
+[data-status="Invalid"] { color: #724407; background: #ffe4ad; }
+[data-status="Deleted"] { color: #83372d; background: #f5ded8; }
+p { margin: .35rem 0 .15rem; }
+small { color: var(--muted); }

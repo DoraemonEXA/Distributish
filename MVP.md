@@ -149,3 +149,9 @@ dotnet test Distributish.slnx -c Release
 python -m pip install requests cryptography pyxdelta playwright
 python Distributish.Tests/client/acceptance.py --browser
 ```
+
+### 管理端删除与七天近期记录 · 本地验收
+
+Release 构建通过，62 项 .NET 测试全部通过。临时数据库覆盖了自动淘汰、删除共享资源的兼容构建、最后一个兼容构建触发资源失效，以及失效文件在重启后的保留与到期清理。测试时钟推进到七天边界，验证记录在维护任务运行前即从管理页查询中消失。直接删除失效资源会重新计算七天记录期限。[删除与到期测试](Distributish.Tests/PublishingTests.Deletion.cs)
+
+Microsoft Edge 在英中管理页验证了取消、输入版本号确认删除和缺少防伪令牌时拒绝提交。在 390 和 1440 像素宽度下核对了失效与已删除记录、变更和到期时间，并通过发布第六个构建验证了已过期标记。[浏览器验收](Distributish.Tests/client/browser_release_sections.py)

@@ -7,6 +7,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<DistributionApp> Apps => Set<DistributionApp>();
     public DbSet<DistributionChannel> Channels => Set<DistributionChannel>();
     public DbSet<ReleaseDraft> Releases => Set<ReleaseDraft>();
+    public DbSet<ReleaseHistoryEntry> ReleaseHistory => Set<ReleaseHistoryEntry>();
     public DbSet<PublishedInstallerTarget> PublishedInstallerTargets => Set<PublishedInstallerTarget>();
     public DbSet<ReleaseArtifact> Artifacts => Set<ReleaseArtifact>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
@@ -31,6 +32,14 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<ReleaseHistoryEntry>(entity =>
+        {
+            entity.HasKey(entry => entry.ReleaseId);
+            entity.Property(entry => entry.Status).HasConversion<string>();
+            entity.HasIndex(entry => new { entry.AppId, entry.ExpiresUtcTicks });
+            entity.HasIndex(entry => entry.ExpiresUtcTicks);
+        });
+
         modelBuilder.Entity<DistributionApp>(entity =>
         {
             entity.ToTable("Apps");

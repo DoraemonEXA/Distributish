@@ -1,6 +1,7 @@
 @page "/admin/apps/{AppId}"
 @attribute [Authorize]
 @using Distributish.Storage
+@using Distributish.Security
 @inject ReleaseManagementService Releases
 @inject StorefrontService Storefront
 @inject NavigationManager Navigation
@@ -28,9 +29,15 @@ else
     <div class="admin-columns">
         <div class="release-sections">
             <AdminReleaseSection App="@app" Drafts="@drafts.Where(d => d.ResourceVersion is null)" Published="@publishedBuilds"
+                                 History="@history.Where(h => h.ResourceVersion is null).ToArray()"
                                  NewDraft="@(Create && !Resource ? NewDraft : null)" OnCreate="CreateDraftAsync" Error="@draftError" />
             <AdminReleaseSection App="@app" IsResource="true" Drafts="@drafts.Where(d => d.ResourceVersion is not null)" Published="@publishedResources"
+                                 History="@history.Where(h => h.ResourceVersion is not null).ToArray()"
                                  NewDraft="@(Resource ? NewDraft : null)" OnCreate="CreateDraftAsync" Error="@draftError" />
+            @if (HttpContext?.User.Identities.Any(i => i.AuthenticationType == SecuritySchemes.AdminCookie && i.IsAuthenticated) == true)
+            {
+                <AdminReleaseDangerZone AppId="@app.Id" Drafts="@drafts" Builds="@publishedBuilds" Resources="@publishedResources" History="@history" />
+            }
         </div>
 
         <aside class="admin-side">
@@ -84,6 +91,7 @@ else
     private IReadOnlyList<DraftView> drafts = [];
     private IReadOnlyList<PublishedReleaseView> publishedBuilds = [];
     private IReadOnlyList<PublishedReleaseView> publishedResources = [];
+    private IReadOnlyList<ReleaseHistoryEntry> history = [];
     private string? appError, channelError, draftError;
 
     protected override async Task OnParametersSetAsync()
@@ -94,6 +102,7 @@ else
             drafts = await Releases.ListDraftsAsync(AppId);
             publishedBuilds = (await Storefront.GetAppAsync(AppId))?.Releases ?? [];
             publishedResources = await Releases.PublishedResourcesAsync(AppId);
+            history = await Releases.GetHistoryAsync(app.Id);
         }
         catch (ManagementException error) when (error is ManagementNotFoundException or ManagementValidationException)
         {

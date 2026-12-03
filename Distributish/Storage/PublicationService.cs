@@ -91,9 +91,12 @@ public sealed class PublicationService(
             release.UpdatedAtUtc = now;
             await db.SaveChangesAsync(cancellationToken);
             var resources = release.ResourceVersion != null;
-            await publications.Where(item => (item.ResourceVersion != null) == resources)
+            var stale = await publications.Where(item => (item.ResourceVersion != null) == resources)
                 .OrderByDescending(item => item.PublicationOrder).Skip(ReleasesPerChannel)
-                .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.IsDiscarded, true), cancellationToken);
+                .ToListAsync(cancellationToken);
+            foreach (var item in stale)
+                db.ReleaseHistory.Add(ReleaseHistoryEntry.Retire(item, ReleaseHistoryStatus.Stale, now));
+            await db.SaveChangesAsync(cancellationToken);
             transaction.Commit();
             return PublishedReleaseView.From(release, artifact);
         }
