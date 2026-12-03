@@ -42,6 +42,19 @@ async function initialize(container) {
         success: container.querySelector("[data-upload-success]"),
         discardSummary: document.querySelector("[data-discard-file-summary]"),
         build: document.getElementById("build"),
+        publishArtifact: document.querySelector("[data-publish-artifact]"),
+        publishNoArtifact: document.querySelector("[data-publish-no-artifact]"),
+        publishArtifactName: document.querySelector("[data-publish-artifact-name]"),
+        publishArtifactSize: document.querySelector("[data-publish-artifact-size]"),
+        publishArtifactSha: document.querySelector("[data-publish-artifact-sha]"),
+        publishRevision: document.querySelector("[data-publish-revision]"),
+        publishButton: document.querySelector("[data-publish-button]"),
+        publishUploadNotice: document.querySelector("[data-publish-upload-notice]"),
+        publishChannel: document.querySelector("[data-publish-channel]"),
+        publishTarget: document.querySelector("[data-publish-target]"),
+        publishVersion: document.querySelector("[data-publish-version]"),
+        publishBuild: document.querySelector("[data-publish-build]"),
+        publishNotes: document.querySelector("[data-publish-notes]"),
     };
 
     const config = {
@@ -190,6 +203,7 @@ async function initialize(container) {
             renderIdle();
         }
         renderDiscardSummary();
+        renderPublishReview();
     }
 
     async function createSession(file, sha256) {
@@ -371,6 +385,7 @@ async function initialize(container) {
         elements.fileLabel.closest("label")?.classList.toggle("is-disabled", elements.file.disabled);
         updateBuildLock(isProcessing(status) || Boolean(draft?.currentArtifact));
         renderDiscardSummary();
+        renderPublishReview();
         if (isTerminal(status)) {
             clearMessages();
         }
@@ -419,6 +434,43 @@ async function initialize(container) {
             parts.push(copy("uploadProgress") + ": " + (session.fileName ?? "") + " (" + percent + "%)");
         }
         elements.discardSummary.textContent = parts.length ? parts.join(" · ") : copy("noPackage");
+    }
+
+    function renderPublishReview() {
+        const artifact = draft?.currentArtifact;
+        const uploadActive = Boolean(session && isProcessing(session.status));
+        if (draft) {
+            if (elements.publishChannel) elements.publishChannel.textContent = draft.channelId;
+            if (elements.publishTarget) elements.publishTarget.textContent = draft.platform + " / " + draft.architecture;
+            if (elements.publishVersion) elements.publishVersion.textContent = draft.displayVersion;
+            if (elements.publishBuild) elements.publishBuild.textContent = String(draft.build);
+            if (elements.publishNotes) elements.publishNotes.textContent = draft.releaseNotes || copy("noReleaseNotes");
+            if (elements.publishButton) elements.publishButton.textContent = copy("publishBuild", draft.build);
+        }
+        if (elements.publishArtifact) {
+            elements.publishArtifact.hidden = !artifact;
+        }
+        if (elements.publishNoArtifact) {
+            elements.publishNoArtifact.hidden = Boolean(artifact);
+        }
+        if (artifact) {
+            if (elements.publishArtifactName) elements.publishArtifactName.textContent = artifact.fileName;
+            if (elements.publishArtifactSize) {
+                const exactLength = new Intl.NumberFormat().format(Number(artifact.length));
+                elements.publishArtifactSize.textContent = copy("byteLength", exactLength);
+            }
+            if (elements.publishArtifactSha) elements.publishArtifactSha.textContent = artifact.sha256;
+        }
+        if (elements.publishButton) {
+            elements.publishButton.disabled = !artifact || uploadActive;
+        }
+        if (elements.publishUploadNotice) {
+            elements.publishUploadNotice.hidden = !uploadActive;
+        }
+        // Bind the revision only after every reviewed field reflects the same loaded draft.
+        if (elements.publishRevision && draft) {
+            elements.publishRevision.value = String(draft.revision);
+        }
     }
 
     function updateBuildLock(locked) {

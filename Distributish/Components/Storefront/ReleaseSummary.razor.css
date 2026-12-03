@@ -1,0 +1,87 @@
+.release-summary {
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--line);
+    border-radius: .85rem;
+    background: var(--surface);
+}
+
+.release-summary-heading,
+.release-labels,
+.release-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: .5rem;
+}
+
+.release-summary-heading {
+    justify-content: space-between;
+}
+
+.channel-badge {
+    display: inline-flex;
+    width: fit-content;
+    border-radius: 99px;
+    padding: .28rem .6rem;
+    color: #7a311f;
+    background: #ffe1d8;
+    font-size: .76rem;
+    font-weight: 750;
+}
+
+.build-label {
+    color: var(--muted);
+    font-size: .8rem;
+}
+
+h3 {
+    margin: .85rem 0 .55rem;
+    font-size: 1.35rem;
+}
+
+h3 a {
+    color: var(--ink);
+    text-decoration: none;
+}
+
+.release-notes-summary,
+.release-notes-full {
+    margin-bottom: 1rem;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+
+.release-notes-summary {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 3;
+}
+
+.release-notes-full {
+    white-space: pre-wrap;
+}
+
+.release-notes-empty {
+    font-style: italic;
+}
+
+.release-actions {
+    justify-content: flex-start;
+}
+
+.text-link {
+    font-weight: 700;
+}
+
+@media (max-width: 480px) {
+    .release-actions {
+        align-items: stretch;
+        flex-direction: column;
+    }
+
+    .release-actions .button {
+        width: 100%;
+    }
+}

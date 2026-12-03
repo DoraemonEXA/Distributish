@@ -1,16 +1,63 @@
 @page "/"
+@using Distributish.Storage
 @inject IWebHostEnvironment Environment
+@inject StorefrontService Storefront
 
-<PageTitle>Distributish</PageTitle>
+<PageTitle>@T["Application store"] · Distributish</PageTitle>
 
-<section class="home-intro">
-    <h1>Distributish</h1>
-    <p>@T["Manage application channels and release drafts from this self-hosted server."]</p>
+<header class="store-hero">
+    <div>
+        <h1>@T["Application store"]</h1>
+        <p>@T["Browse published applications and download the package for your platform."]</p>
+    </div>
     <div class="button-row">
-        <a class="button button-primary" href="/admin">@T["Open management"]</a>
+        <a class="button button-secondary" href="/admin">@T["Open management"]</a>
         @if (Environment.IsDevelopment())
         {
             <a class="button button-secondary" href="/openapi/v1.json">@T["OpenAPI document"]</a>
         }
     </div>
-</section>
+</header>
+
+@if (apps.Count == 0)
+{
+    <section class="empty-panel store-empty">
+        <span class="empty-icon" aria-hidden="true">↓</span>
+        <h2>@T["No published applications yet"]</h2>
+    </section>
+}
+else
+{
+    <section class="store-app-grid" aria-label="@T["Published applications"]">
+        @foreach (var app in apps)
+        {
+            <article class="store-app-card">
+                <header>
+                    <a class="store-app-identity" href="/apps/@Uri.EscapeDataString(app.Id)">
+                        <img src="@app.LogoUrl" alt="" />
+                        <span>
+                            <strong>@app.DisplayName</strong>
+                            <small><code>@app.Id</code></small>
+                        </span>
+                    </a>
+                    <a class="text-link" href="/apps/@Uri.EscapeDataString(app.Id)">@T["All releases"] <span aria-hidden="true">→</span></a>
+                </header>
+                <div class="store-release-list">
+                    @foreach (var release in app.Releases)
+                    {
+                        <ReleaseSummary Release="release" ShowChannel="true" />
+                    }
+                </div>
+            </article>
+        }
+    </section>
+}
+
+@code {
+    private IReadOnlyList<StoreAppView> apps = [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        apps = await Storefront.ListAppsAsync();
+    }
+}

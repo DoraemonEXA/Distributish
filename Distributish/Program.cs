@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Text;
 using System.Text.Json.Serialization;
 using Distributish.Components;
+using Distributish.Distribution;
 using Distributish.Localization;
 using Distributish.Management;
 using Distributish.ManagementUi;
@@ -74,6 +75,7 @@ try
     app.MapDistributishAuthentication();
     app.MapManagementUiEndpoints();
     app.MapManagementApi();
+    app.MapDistributionEndpoints();
     app.MapUploadProtocol();
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();

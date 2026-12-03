@@ -175,7 +175,9 @@ public sealed partial class ReleaseManagementService(
         appId = NormalizeIdentifier(appId, "App ID");
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var drafts = await db.Releases.AsNoTracking()
-            .Where(release => release.AppId == appId && !release.IsDiscarded)
+            .Where(release => release.AppId == appId
+                && !release.IsDiscarded
+                && release.PublishedAtUtc == null)
             .ToListAsync(cancellationToken);
         var activeIds = drafts
             .Select(item => item.ActiveUploadSessionId)
@@ -189,7 +191,9 @@ public sealed partial class ReleaseManagementService(
         if (activeIds.Length > 0)
         {
             drafts = await db.Releases.AsNoTracking()
-                .Where(release => release.AppId == appId && !release.IsDiscarded)
+                .Where(release => release.AppId == appId
+                    && !release.IsDiscarded
+                    && release.PublishedAtUtc == null)
                 .ToListAsync(cancellationToken);
         }
         var result = new List<DraftView>(drafts.Count);
@@ -204,13 +208,17 @@ public sealed partial class ReleaseManagementService(
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var draft = await db.Releases.AsNoTracking()
-            .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
+            .SingleOrDefaultAsync(release => release.Id == id
+                && !release.IsDiscarded
+                && release.PublishedAtUtc == null, cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
         if (draft.ActiveUploadSessionId is { } activeId)
         {
             await uploadManagement.ExpireUploadIfNeededAsync(activeId, cancellationToken);
             draft = await db.Releases.AsNoTracking()
-                .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
+                .SingleOrDefaultAsync(release => release.Id == id
+                    && !release.IsDiscarded
+                    && release.PublishedAtUtc == null, cancellationToken)
                 ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
         }
         return await UploadManagementService.BuildDraftViewAsync(db, draft, cancellationToken);
@@ -258,20 +266,21 @@ public sealed partial class ReleaseManagementService(
         catch (Exception exception) when (IsUniqueConstraint(exception))
         {
             db.ChangeTracker.Clear();
-            var existingId = await db.Releases.AsNoTracking()
-                .Where(item => item.AppId == appId
-                    && item.ChannelId == channelId
-                    && item.Platform == platform
-                    && item.Architecture == architecture
-                    && item.Build == request.Build
-                    && !item.IsDiscarded)
-                .Select(item => (Guid?)item.Id)
+            var existing = await db.InstallerReleasesForTarget(release)
+                .Where(item => item.Build == request.Build)
+                .Select(item => new { item.Id, item.PublishedAtUtc })
                 .SingleOrDefaultAsync(cancellationToken);
-            if (existingId is not null)
+            if (existing is not null)
             {
+                var highestPublishedBuild = existing.PublishedAtUtc is null
+                    ? null
+                    : await db.HighestPublishedInstallerBuildAsync(release, cancellationToken);
                 throw new ManagementConflictException(
-                    "An active package draft already exists for this target and build.",
-                    existingId);
+                    existing.PublishedAtUtc is null
+                        ? "An active package draft already exists for this target and build."
+                        : "A published release already exists for this target and build.",
+                    existingReleaseId: existing.Id,
+                    highestPublishedBuild: highestPublishedBuild);
             }
             throw;
         }
@@ -290,6 +299,12 @@ public sealed partial class ReleaseManagementService(
         var current = await db.Releases.AsNoTracking()
             .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
+        if (current.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: current.Revision);
+        }
         if (current.Revision != request.ExpectedRevision)
         {
             throw new ManagementConflictException(
@@ -309,6 +324,7 @@ public sealed partial class ReleaseManagementService(
             var updated = await db.Releases
                 .Where(release => release.Id == id
                     && !release.IsDiscarded
+                    && release.PublishedAtUtc == null
                     && release.Revision == request.ExpectedRevision)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(release => release.DisplayVersion, displayVersion)
@@ -324,11 +340,29 @@ public sealed partial class ReleaseManagementService(
         }
         catch (Exception exception) when (IsUniqueConstraint(exception))
         {
-            var draft = await db.Releases.AsNoTracking()
-                .SingleOrDefaultAsync(release => release.Id == id, cancellationToken);
+            db.ChangeTracker.Clear();
+            var conflicting = await db.InstallerReleasesForTarget(current)
+                .Where(item => item.Id != id && item.Build == request.Build)
+                .Select(item => new { item.Id, item.PublishedAtUtc })
+                .SingleOrDefaultAsync(cancellationToken);
+            if (conflicting is not null)
+            {
+                var highestPublishedBuild = conflicting.PublishedAtUtc is null
+                    ? null
+                    : await db.HighestPublishedInstallerBuildAsync(current, cancellationToken);
+                throw new ManagementConflictException(
+                    conflicting.PublishedAtUtc is null
+                        ? "Another active package draft already uses this target and build."
+                        : "A published release already exists for this target and build.",
+                    existingReleaseId: conflicting.Id,
+                    currentRevision: current.Revision,
+                    highestPublishedBuild: highestPublishedBuild);
+            }
+            var release = await db.Releases.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
             throw new ManagementConflictException(
                 "Another active package draft already uses this target and build.",
-                currentRevision: draft?.Revision);
+                currentRevision: release?.Revision);
         }
         return await GetDraftAsync(id, cancellationToken);
     }
@@ -342,6 +376,12 @@ public sealed partial class ReleaseManagementService(
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var release = await db.Releases
             .SingleOrDefaultAsync(item => item.Id == id && !item.IsDiscarded, cancellationToken);
+        if (release?.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: release.Revision);
+        }
         if (release is null || release.Revision != expectedRevision)
         {
             await ThrowDraftUpdateFailureAsync(db, id, expectedRevision, cancellationToken);
@@ -413,16 +453,22 @@ public sealed partial class ReleaseManagementService(
     {
         var current = await db.Releases.AsNoTracking()
             .Where(release => release.Id == id && !release.IsDiscarded)
-            .Select(release => (long?)release.Revision)
+            .Select(release => new { release.Revision, release.PublishedAtUtc })
             .SingleOrDefaultAsync(cancellationToken);
         if (current is null)
         {
             throw new ManagementNotFoundException("Release '{0}' was not found.", id);
         }
+        if (current.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: current.Revision);
+        }
         throw new ManagementConflictException(
             "The release changed after revision {0}.",
             [expectedRevision],
-            currentRevision: current);
+            currentRevision: current.Revision);
     }
 
     private static AppView ToView(DistributionApp app) => new(

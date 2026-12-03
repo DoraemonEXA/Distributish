@@ -52,6 +52,12 @@ public sealed class UploadManagementService(
         var release = await db.Releases
             .SingleOrDefaultAsync(item => item.Id == releaseId && !item.IsDiscarded, cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        if (release.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: release.Revision);
+        }
         if (release.Build != expectedBuild)
         {
             throw new ManagementConflictException(
@@ -121,10 +127,20 @@ public sealed class UploadManagementService(
             UpdatedAtUtc = now
         };
         db.UploadSessions.Add(session);
+        var expectedRevision = release.Revision;
         release.ActiveUploadSessionId = session.Id;
         release.Revision++;
         release.UpdatedAtUtc = now;
-        await db.SaveChangesAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            db.ChangeTracker.Clear();
+            await ThrowDraftUpdateFailureAsync(db, releaseId, expectedRevision, cancellationToken);
+            throw;
+        }
         await transaction.CommitAsync(cancellationToken);
         return ToView(session, null);
     }
@@ -296,11 +312,17 @@ public sealed class UploadManagementService(
             await transaction.CommitAsync(cancellationToken);
             return;
         }
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: release.Revision);
+        }
         session.Status = UploadStatuses.Cancelled;
         session.ErrorCode = "cancelled";
         session.ErrorMessage = "The upload was cancelled.";
         session.UpdatedAtUtc = now;
-        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
         if (release.ActiveUploadSessionId == session.Id)
         {
             release.ActiveUploadSessionId = null;
@@ -328,6 +350,12 @@ public sealed class UploadManagementService(
             item => item.Id == releaseId && !item.IsDiscarded,
             cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        if (release.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: release.Revision);
+        }
         if (release.Revision != expectedRevision)
         {
             throw new ManagementConflictException(
@@ -398,11 +426,16 @@ public sealed class UploadManagementService(
             await transaction.CommitAsync(cancellationToken);
             return;
         }
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.PublishedAtUtc is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
         session.Status = UploadStatuses.Expired;
         session.ErrorCode = "expired";
         session.ErrorMessage = "The upload expired before it became ready.";
         session.UpdatedAtUtc = now;
-        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
         if (release.ActiveUploadSessionId == session.Id)
         {
             release.ActiveUploadSessionId = null;
@@ -477,18 +510,24 @@ public sealed class UploadManagementService(
         long expectedRevision,
         CancellationToken cancellationToken)
     {
-        var currentRevision = await db.Releases.AsNoTracking()
+        var current = await db.Releases.AsNoTracking()
             .Where(item => item.Id == releaseId && !item.IsDiscarded)
-            .Select(item => (long?)item.Revision)
+            .Select(item => new { item.Revision, item.PublishedAtUtc })
             .SingleOrDefaultAsync(cancellationToken);
-        if (currentRevision is null)
+        if (current is null)
         {
             throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        }
+        if (current.PublishedAtUtc is not null)
+        {
+            throw new ManagementConflictException(
+                "Published releases cannot be changed.",
+                currentRevision: current.Revision);
         }
         throw new ManagementConflictException(
             "The release changed after revision {0}.",
             [expectedRevision],
-            currentRevision: currentRevision);
+            currentRevision: current.Revision);
     }
 
     internal static async Task<DraftView> BuildDraftViewAsync(

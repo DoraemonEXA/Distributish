@@ -90,24 +90,29 @@ public sealed class ManagementConflictException : ManagementException
     public ManagementConflictException(
         string message,
         Guid? existingReleaseId = null,
-        long? currentRevision = null)
+        long? currentRevision = null,
+        long? highestPublishedBuild = null)
         : base(message)
     {
         ExistingReleaseId = existingReleaseId;
         CurrentRevision = currentRevision;
+        HighestPublishedBuild = highestPublishedBuild;
     }
 
     public ManagementConflictException(
         string messageFormat,
         object?[] formatArguments,
         Guid? existingReleaseId = null,
-        long? currentRevision = null)
+        long? currentRevision = null,
+        long? highestPublishedBuild = null)
         : base(messageFormat, formatArguments)
     {
         ExistingReleaseId = existingReleaseId;
         CurrentRevision = currentRevision;
+        HighestPublishedBuild = highestPublishedBuild;
     }
 
     public Guid? ExistingReleaseId { get; }
     public long? CurrentRevision { get; }
+    public long? HighestPublishedBuild { get; }
 }

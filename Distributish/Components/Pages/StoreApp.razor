@@ -1,0 +1,96 @@
+@page "/apps/{AppId}"
+@using Distributish.Storage
+@inject StorefrontService Storefront
+
+<PageTitle>@(app?.DisplayName ?? T["Application"]) · Distributish</PageTitle>
+
+@if (app is null)
+{
+    <section class="empty-state">
+        <h1>@T["Application not found"]</h1>
+        <p>@T["This application has no published packages, or it does not exist."]</p>
+        <a class="button button-primary" href="/">@T["Back to the store"]</a>
+    </section>
+}
+else
+{
+    <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
+        <a href="/">@T["Store"]</a><span>/</span><span>@app.DisplayName</span>
+    </nav>
+    <header class="app-heading store-app-heading">
+        <img class="app-logo-large" src="@app.LogoUrl" alt="" />
+        <div>
+            <h1>@app.DisplayName</h1>
+            <p><code>@app.Id</code> · @T[app.Releases.Count == 1 ? "{0} published release" : "{0} published releases", app.Releases.Count]</p>
+        </div>
+    </header>
+
+    <div class="channel-sections">
+        @foreach (var channel in Channels)
+        {
+            <section class="panel channel-section">
+                <header class="section-heading">
+                    <div>
+                        <p class="eyebrow">@T["Channel"]</p>
+                        <h2>@channel.Id</h2>
+                    </div>
+                    <span>@T[channel.Releases.Count == 1 ? "{0} release" : "{0} releases", channel.Releases.Count]</span>
+                </header>
+                <div class="target-sections">
+                    @foreach (var target in channel.Targets)
+                    {
+                        <section class="target-section">
+                            <h3><span class="target-badge">@target.Platform / @target.Architecture</span></h3>
+                            <ReleaseSummary Release="target.Releases[0]" ShowTarget="false" FullNotes="true" />
+                            @if (target.Releases.Count > 1)
+                            {
+                                <details class="release-history">
+                                    <summary>@T["Version history ({0})", target.Releases.Count - 1]</summary>
+                                    <div class="store-release-list">
+                                        @foreach (var release in target.Releases.Skip(1))
+                                        {
+                                            <ReleaseSummary Release="release" ShowTarget="false" FullNotes="true" />
+                                        }
+                                    </div>
+                                </details>
+                            }
+                        </section>
+                    }
+                </div>
+            </section>
+        }
+    </div>
+}
+
+@code {
+    [Parameter] public string AppId { get; set; } = string.Empty;
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private StoreAppView? app;
+
+    private IReadOnlyList<ChannelGroup> Channels => app is null
+        ? []
+        : app.Releases
+            .GroupBy(release => release.ChannelId)
+            .OrderBy(group => group.Key == "stable" ? 0 : 1)
+            .ThenBy(group => group.Key, StringComparer.Ordinal)
+            .Select(group => new ChannelGroup(
+                group.Key,
+                group.ToArray(),
+                group.GroupBy(release => new { release.Platform, release.Architecture })
+                    .Select(target => new TargetGroup(
+                        target.Key.Platform,
+                        target.Key.Architecture,
+                        target.OrderByDescending(release => release.Build).ToArray()))
+                    .ToArray()))
+            .ToArray();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        app = await Storefront.GetAppAsync(AppId);
+        if (app is null && HttpContext is not null)
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+    }
+
+    private sealed record ChannelGroup(string Id, IReadOnlyList<PublishedReleaseView> Releases, IReadOnlyList<TargetGroup> Targets);
+    private sealed record TargetGroup(string Platform, string Architecture, IReadOnlyList<PublishedReleaseView> Releases);
+}

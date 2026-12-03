@@ -1,0 +1,27 @@
+using Distributish.Storage;
+using Microsoft.Net.Http.Headers;
+
+namespace Distributish.Distribution;
+
+internal static class DistributionEndpoints
+{
+    public static void MapDistributionEndpoints(this WebApplication app)
+    {
+        var group = app.MapGroup("/api/v1").AllowAnonymous();
+        group.MapGet("/apps/{id}/logo", async (string id, StorefrontService store, CancellationToken ct) =>
+        {
+            var logo = await store.GetLogoAsync(id, ct);
+            return logo is null ? Results.NotFound()
+                : Results.File(logo.Bytes, logo.ContentType, entityTag: new EntityTagHeaderValue(logo.ETag));
+        });
+
+        group.MapMethods("/artifacts/{id:guid}/download", [HttpMethods.Get, HttpMethods.Head],
+            async (Guid id, StorefrontService store, CancellationToken ct) =>
+            {
+                var file = await store.GetDownloadAsync(id, ct);
+                return file is null ? Results.NotFound()
+                    : Results.File(file.Path, "application/octet-stream", file.FileName,
+                        enableRangeProcessing: true, entityTag: new EntityTagHeaderValue($"\"{file.Sha256}\""));
+            });
+    }
+}

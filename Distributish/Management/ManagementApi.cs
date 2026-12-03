@@ -49,6 +49,15 @@ internal static class ManagementApi
         }).ProducesProblem(409);
         group.MapGet("/drafts/{id:guid}", (Guid id, ReleaseManagementService releases, CancellationToken ct) =>
             releases.GetDraftAsync(id, ct));
+        group.MapPost("/drafts/{id:guid}/publish", (Guid id, PublishRequest request,
+            PublicationService publications, CancellationToken ct) =>
+            publications.PublishAsync(id, request.ExpectedRevision, ct))
+            .Produces<PublishedReleaseView>().ProducesProblem(404).ProducesProblem(409)
+            .WithDescription("""
+                Publish the ready installer using the draft revision you reviewed, for example {"expectedRevision":7}.
+                A repeated publish returns the original release and download URLs.
+                A conflicting revision, active upload, missing installer, or non-increasing build returns 409.
+                """);
         group.MapPut("/drafts/{id:guid}", (Guid id, UpdateDraftRequest request, ReleaseManagementService releases, CancellationToken ct) =>
             releases.UpdateDraftAsync(id, request, ct)).ProducesProblem(409);
         group.MapDelete("/drafts/{id:guid}", async (Guid id, long expectedRevision, ReleaseManagementService releases, CancellationToken ct) =>
@@ -130,6 +139,8 @@ internal static class ManagementApi
                 details["existingReleaseId"] = id;
             if (error.CurrentRevision is long revision)
                 details["currentRevision"] = revision;
+            if (error.HighestPublishedBuild is long build)
+                details["highestPublishedBuild"] = build;
             return Results.Problem(statusCode: 409, detail: error.Message, extensions: details);
         }
         catch (ManagementValidationException error)
@@ -157,6 +168,8 @@ internal static class ManagementApi
         UploadProtocol.CollectionPath,
         upload.ResourceUrl,
         upload.ResourceUrl is not null);
+
+    internal sealed record PublishRequest(long ExpectedRevision);
 
     internal sealed record UploadHttpView(
         string Id,

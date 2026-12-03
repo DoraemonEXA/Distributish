@@ -1,0 +1,94 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Distributish.Storage;
+
+public sealed class StorefrontService(
+    IDbContextFactory<DistributishDbContext> dbFactory,
+    DataRootOptions storage,
+    LogoService logos)
+{
+    public async Task<IReadOnlyList<StoreAppView>> ListAppsAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var published = PublishedPackages(db);
+        var featured = published.Where(package =>
+            (package.Release.ChannelId == "stable" || !published.Any(other =>
+                other.Release.AppId == package.Release.AppId && other.Release.ChannelId == "stable"))
+            && !published.Any(other =>
+                other.Release.AppId == package.Release.AppId
+                && other.Release.ChannelId == package.Release.ChannelId
+                && other.Release.Platform == package.Release.Platform
+                && other.Release.Architecture == package.Release.Architecture
+                && other.Release.Build > package.Release.Build));
+
+        var releases = await SelectReleases(featured).ToListAsync(cancellationToken);
+        return releases.GroupBy(item => item.Release.AppId)
+            .Select(app => new StoreAppView(app.Key, app.First().AppName, app.Select(item => item.Release).ToArray()))
+            .ToArray();
+    }
+
+    public async Task<StoreAppView?> GetAppAsync(string appId, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var packages = PublishedPackages(db).Where(package => package.Release.AppId == appId);
+        var releases = await SelectReleases(packages).ToListAsync(cancellationToken);
+        return releases.Count == 0 ? null
+            : new StoreAppView(appId, releases[0].AppName, releases.Select(item => item.Release).ToArray());
+    }
+
+    public async Task<StoreReleaseView?> GetReleaseAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var packages = PublishedPackages(db).Where(package => package.Release.Id == id);
+        return await SelectReleases(packages).SingleOrDefaultAsync(cancellationToken);
+    }
+
+    internal async Task<LogoContent?> GetLogoAsync(string appId, CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var app = await PublishedPackages(db)
+            .Where(package => package.Release.AppId == appId)
+            .Select(package => new { package.Release.App.LogoStorageKey })
+            .FirstOrDefaultAsync(cancellationToken);
+        return app is null ? null : await logos.GetAsync(appId, app.LogoStorageKey, cancellationToken);
+    }
+
+    internal async Task<InstallerDownload?> GetDownloadAsync(Guid artifactId, CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var artifact = await PublishedPackages(db)
+            .Where(package => package.Artifact.Id == artifactId)
+            .Select(package => package.Artifact)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (artifact is null)
+            return null;
+
+        var file = new FileInfo(Path.Combine(storage.ArtifactsPath, artifact.StorageKey));
+        return file.Exists && file.Length == artifact.Length
+            ? new InstallerDownload(file.FullName, artifact.FileName, artifact.Sha256)
+            : null;
+    }
+
+    private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db) =>
+        from release in db.Releases.AsNoTracking()
+        join artifact in db.Artifacts.AsNoTracking() on release.CurrentArtifactId equals artifact.Id
+        where !release.IsDiscarded && release.PublishedAtUtc != null
+            && artifact.ReleaseId == release.Id && artifact.IsAvailable
+        select new PublishedPackage { Release = release, Artifact = artifact };
+
+    private static IQueryable<StoreReleaseView> SelectReleases(IQueryable<PublishedPackage> packages) =>
+        packages.OrderBy(item => item.Release.App.DisplayName).ThenBy(item => item.Release.AppId)
+            .ThenByDescending(item => item.Release.ChannelId == "stable").ThenBy(item => item.Release.ChannelId)
+            .ThenBy(item => item.Release.Platform).ThenBy(item => item.Release.Architecture)
+            .ThenByDescending(item => item.Release.Build)
+            .Select(item => new StoreReleaseView(item.Release.App.DisplayName,
+                PublishedReleaseView.From(item.Release, item.Artifact)));
+
+    private sealed class PublishedPackage
+    {
+        public required ReleaseDraft Release { get; init; }
+        public required ReleaseArtifact Artifact { get; init; }
+    }
+}
+
+internal sealed record InstallerDownload(string Path, string FileName, string Sha256);

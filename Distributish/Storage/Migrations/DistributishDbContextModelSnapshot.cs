@@ -166,6 +166,9 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTimeOffset?>("PublishedAtUtc")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ReleaseNotes")
                         .IsRequired()
                         .HasMaxLength(32000)

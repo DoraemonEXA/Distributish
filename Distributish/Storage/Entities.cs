@@ -36,6 +36,7 @@ public sealed class ReleaseDraft
     public bool IsDiscarded { get; set; }
     public Guid? CurrentArtifactId { get; set; }
     public string? ActiveUploadSessionId { get; set; }
+    public DateTimeOffset? PublishedAtUtc { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public DistributionApp App { get; set; } = null!;

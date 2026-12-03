@@ -1,0 +1,49 @@
+@using Distributish.Storage
+
+<article class="release-summary">
+    <div class="release-summary-heading">
+        <div class="release-labels">
+            @if (ShowChannel)
+            {
+                <span class="channel-badge">@Release.ChannelId</span>
+            }
+            @if (ShowTarget)
+            {
+                <span class="target-badge">@Release.Platform / @Release.Architecture</span>
+            }
+        </div>
+        <span class="build-label">@T["build {0}", Release.Build]</span>
+    </div>
+    <h3><a href="@Release.ReleaseUrl">@Release.DisplayVersion</a></h3>
+    @if (!string.IsNullOrWhiteSpace(Release.ReleaseNotes))
+    {
+        @if (FullNotes)
+        {
+            <p class="release-notes-full">@Release.ReleaseNotes</p>
+        }
+        else
+        {
+            <p class="release-notes-summary">@Summarize(Release.ReleaseNotes)</p>
+        }
+    }
+    else
+    {
+        <p class="release-notes-summary release-notes-empty">@T["No release notes."]</p>
+    }
+    <div class="release-actions">
+        <a class="button button-primary" href="@Release.DownloadUrl" download>@T["Download"]</a>
+    </div>
+</article>
+
+@code {
+    [Parameter, EditorRequired] public PublishedReleaseView Release { get; set; } = default!;
+    [Parameter] public bool ShowChannel { get; set; }
+    [Parameter] public bool ShowTarget { get; set; } = true;
+    [Parameter] public bool FullNotes { get; set; }
+
+    private static string Summarize(string notes)
+    {
+        var singleLine = string.Join(" ", notes.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries));
+        return singleLine.Length <= 180 ? singleLine : singleLine[..177] + "…";
+    }
+}

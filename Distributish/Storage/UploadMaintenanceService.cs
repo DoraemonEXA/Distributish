@@ -75,6 +75,7 @@ public sealed class UploadMaintenanceService(
                     && item.Status == UploadStatuses.Uploading
                     && db.Releases.Any(release => release.Id == item.ReleaseId
                         && !release.IsDiscarded
+                        && release.PublishedAtUtc == null
                         && release.ActiveUploadSessionId == item.Id))
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(item => item.Offset, item =>
@@ -122,11 +123,15 @@ public sealed class UploadMaintenanceService(
             {
                 continue;
             }
+            var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+            if (release.PublishedAtUtc is not null)
+            {
+                continue;
+            }
             session.Status = UploadStatuses.Expired;
             session.ErrorCode = "expired";
             session.ErrorMessage = "The upload expired before it became ready.";
             session.UpdatedAtUtc = now;
-            var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
             if (release.ActiveUploadSessionId == session.Id)
             {
                 release.ActiveUploadSessionId = null;
@@ -142,7 +147,11 @@ public sealed class UploadMaintenanceService(
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var ids = await db.UploadSessions.AsNoTracking()
             .Where(item => item.Status == UploadStatuses.Verifying
-                || item.Status == UploadStatuses.WaitingRetry)
+                    || item.Status == UploadStatuses.WaitingRetry)
+            .Where(item => db.Releases.Any(release => release.Id == item.ReleaseId
+                && !release.IsDiscarded
+                && release.PublishedAtUtc == null
+                && release.ActiveUploadSessionId == item.Id))
             .Select(item => item.Id)
             .ToListAsync(cancellationToken);
         foreach (var id in ids)
@@ -264,6 +273,7 @@ public sealed class UploadMaintenanceService(
         }
         var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
         if (release.IsDiscarded
+            || release.PublishedAtUtc is not null
             || release.Build != session.ReleaseBuild
             || release.ActiveUploadSessionId != id)
         {
@@ -322,6 +332,11 @@ public sealed class UploadMaintenanceService(
         session.ErrorMessage = message;
         session.UpdatedAtUtc = now;
         var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.PublishedAtUtc is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
         if (release.ActiveUploadSessionId == id)
         {
             release.ActiveUploadSessionId = null;

@@ -12,6 +12,15 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<UsedTotpCode> UsedTotpCodes => Set<UsedTotpCode>();
     public DbSet<TotpCredentialState> TotpCredentialStates => Set<TotpCredentialState>();
 
+    internal IQueryable<ReleaseDraft> InstallerReleasesForTarget(ReleaseDraft target) =>
+        Releases.AsNoTracking().Where(item => !item.IsDiscarded
+            && item.AppId == target.AppId && item.ChannelId == target.ChannelId
+            && item.Platform == target.Platform && item.Architecture == target.Architecture);
+
+    internal Task<long?> HighestPublishedInstallerBuildAsync(ReleaseDraft target, CancellationToken cancellationToken) =>
+        InstallerReleasesForTarget(target).Where(item => item.PublishedAtUtc != null)
+            .MaxAsync(item => (long?)item.Build, cancellationToken);
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.Entity<DistributionApp>(entity =>

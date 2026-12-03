@@ -2,6 +2,8 @@
 @attribute [Authorize]
 @using Distributish.Storage
 @inject ReleaseManagementService Releases
+@inject PublicationService Publications
+@inject StorefrontService Storefront
 @inject NavigationManager Navigation
 
 <PageTitle>@(draft?.DisplayVersion ?? T["Draft"]) · Distributish</PageTitle>
@@ -56,6 +58,9 @@ else
              data-copy-no-package="@T["No package is attached to this draft."]"
              data-copy-upload-progress="@T["Upload progress"]"
              data-copy-expires="@T["Expires {0}"]"
+             data-copy-publish-build="@T["Publish build {0}"]"
+             data-copy-no-release-notes="@T["No release notes."]"
+             data-copy-byte-length="@T["{0} bytes"]"
              data-copy-bytes="@T["{0} of {1}"]">
         <AntiforgeryToken />
         <div class="upload-heading">
@@ -94,6 +99,33 @@ else
         </div>
         <p class="form-error" data-upload-error role="alert" hidden></p>
         <p class="form-success" data-upload-success role="status" hidden></p>
+    </section>
+
+    <section class="panel publish-panel">
+        <div class="section-heading">
+            <div>
+                <h2>@T["Publish release"]</h2>
+                <p>@T["Review this release and its installer. Publishing makes them public and cannot be undone."]</p>
+            </div>
+        </div>
+        <dl class="publication-review">
+            <div><dt>@T["Channel"]</dt><dd data-publish-channel>@draft.ChannelId</dd></div>
+            <div><dt>@T["Target"]</dt><dd data-publish-target>@draft.Platform / @draft.Architecture</dd></div>
+            <div><dt>@T["Display version"]</dt><dd data-publish-version>@draft.DisplayVersion</dd></div>
+            <div><dt>@T["Build"]</dt><dd data-publish-build>@draft.Build</dd></div>
+            <div class="publication-notes"><dt>@T["Release notes"]</dt><dd data-publish-notes>@(string.IsNullOrWhiteSpace(draft.ReleaseNotes) ? T["No release notes."] : draft.ReleaseNotes)</dd></div>
+            <div data-publish-artifact hidden="@(draft.CurrentArtifact is null)">
+                <dt>@T["Installer"]</dt>
+                <dd><strong data-publish-artifact-name>@draft.CurrentArtifact?.FileName</strong><small><span data-publish-artifact-size>@(draft.CurrentArtifact is null ? "" : T["{0} bytes", draft.CurrentArtifact.Length.ToString("N0")])</span> · <code data-publish-artifact-sha>@draft.CurrentArtifact?.Sha256</code></small></dd>
+            </div>
+        </dl>
+        <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact is not null)">@T["Attach a ready installer before publishing."]</p>
+        <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync">
+            <input type="hidden" name="Publish.ExpectedRevision" value="@Publish.ExpectedRevision" data-publish-revision />
+            <p class="notice" data-publish-upload-notice hidden="@(draft.ActiveUpload is null)">@T["Cancel the active upload or wait for it to finish before publishing."]</p>
+            @if (publishError is not null) { <p class="form-error" role="alert">@publishError</p> }
+            <button class="button button-primary" type="submit" data-publish-button disabled="@(draft.CurrentArtifact is null || draft.ActiveUpload is not null)">@T["Publish build {0}", draft.Build]</button>
+        </EditForm>
     </section>
 
     <div class="draft-editor">
@@ -147,27 +179,23 @@ else
     [Parameter] public Guid DraftId { get; set; }
     [SupplyParameterFromForm(FormName = "edit-draft", Name = "Edit")] public EditDraftModel? EditFormModel { get; set; }
     [SupplyParameterFromForm(FormName = "discard-draft", Name = "Discard")] public DiscardDraftModel? DiscardFormModel { get; set; }
+    [SupplyParameterFromForm(FormName = "publish-draft", Name = "Publish")] public PublishDraftModel? PublishFormModel { get; set; }
     private EditDraftModel Edit => EditFormModel ??= new();
     private DiscardDraftModel Discard => DiscardFormModel ??= new();
+    private PublishDraftModel Publish => PublishFormModel ??= new();
     private DraftView? draft;
     private AppView? application;
     private bool notFound;
     private DraftView? currentAfterConflict;
     private string? editError;
     private string? discardError;
+    private string? publishError;
 
     protected override async Task OnParametersSetAsync()
     {
-        try
-        {
-            draft = await Releases.GetDraftAsync(DraftId);
-        }
-        catch (ManagementNotFoundException)
-        {
-            notFound = true;
-            HttpContext?.Response.StatusCode = StatusCodes.Status404NotFound;
+        draft = await ReloadDraftOrNavigateAsync();
+        if (draft is null)
             return;
-        }
         application = await Releases.GetAppAsync(draft.AppId);
         if (HttpContext?.Request.Method is { } method && HttpMethods.IsGet(method))
         {
@@ -176,6 +204,7 @@ else
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
+            Publish.ExpectedRevision = draft.Revision;
         }
     }
 
@@ -192,16 +221,20 @@ else
             draft = await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision));
             Edit.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
+            Publish.ExpectedRevision = draft.Revision;
             currentAfterConflict = null;
         }
         catch (ManagementConflictException exception)
         {
-            currentAfterConflict = await Releases.GetDraftAsync(DraftId);
+            currentAfterConflict = await ReloadDraftOrNavigateAsync();
+            if (currentAfterConflict is null)
+                return;
             editError = ManagementFeedback.Localize(T, exception);
             if (currentAfterConflict.Revision != Edit.ExpectedRevision)
             {
                 Edit.ExpectedRevision = currentAfterConflict.Revision;
                 Discard.ExpectedRevision = currentAfterConflict.Revision;
+                Publish.ExpectedRevision = currentAfterConflict.Revision;
             }
             else
             {
@@ -221,15 +254,68 @@ else
         }
         catch (ManagementConflictException exception)
         {
-            draft = await Releases.GetDraftAsync(DraftId);
+            draft = await ReloadDraftOrNavigateAsync();
+            if (draft is null)
+                return;
             Discard.ExpectedRevision = draft.Revision;
             Edit.DisplayVersion = draft.DisplayVersion;
             Edit.Build = draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
+            Publish.ExpectedRevision = draft.Revision;
             discardError = T["{0} Review the current target and build, then confirm again.", ManagementFeedback.Localize(T, exception)];
         }
         catch (ManagementException exception) { discardError = ManagementFeedback.Localize(T, exception); }
+    }
+
+    private async Task PublishAsync()
+    {
+        publishError = null;
+        try
+        {
+            var published = await Publications.PublishAsync(DraftId, Publish.ExpectedRevision);
+            Navigation.NavigateTo(published.ReleaseUrl);
+        }
+        catch (ManagementConflictException exception)
+        {
+            draft = await ReloadDraftOrNavigateAsync();
+            if (draft is null)
+                return;
+            Publish.ExpectedRevision = draft.Revision;
+            Discard.ExpectedRevision = draft.Revision;
+            Edit.DisplayVersion = draft.DisplayVersion;
+            Edit.Build = draft.Build;
+            Edit.ReleaseNotes = draft.ReleaseNotes;
+            Edit.ExpectedRevision = draft.Revision;
+            publishError = ManagementFeedback.Localize(T, exception);
+        }
+        catch (ManagementException exception)
+        {
+            publishError = ManagementFeedback.Localize(T, exception);
+        }
+    }
+
+    private async Task<DraftView?> ReloadDraftOrNavigateAsync()
+    {
+        try
+        {
+            draft = await Releases.GetDraftAsync(DraftId);
+            return draft;
+        }
+        catch (ManagementNotFoundException)
+        {
+            var published = await Storefront.GetReleaseAsync(DraftId);
+            if (published is not null)
+            {
+                Navigation.NavigateTo(published.Release.ReleaseUrl);
+                return null;
+            }
+            notFound = true;
+            draft = null;
+            if (HttpContext is not null)
+                HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+            return null;
+        }
     }
 
     public sealed class EditDraftModel
@@ -240,5 +326,7 @@ else
         public long ExpectedRevision { get; set; }
     }
     public sealed class DiscardDraftModel { public long ExpectedRevision { get; set; } }
+    public sealed class PublishDraftModel { public long ExpectedRevision { get; set; } }
+
     [CascadingParameter] private HttpContext? HttpContext { get; set; }
 }

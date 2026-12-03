@@ -2,6 +2,7 @@
 @attribute [Authorize]
 @using Distributish.Storage
 @inject ReleaseManagementService Releases
+@inject StorefrontService Storefront
 @inject NavigationManager Navigation
 
 <PageTitle>@(app?.DisplayName ?? T["Application"]) · Distributish</PageTitle>
@@ -64,6 +65,31 @@ else
                     }
                 </div>
             }
+
+            <div class="section-heading published-heading">
+                <h2>@T["Published releases"]</h2>
+                @if (publishedReleases.Count > 0)
+                {
+                    <a class="text-link" href="/apps/@Uri.EscapeDataString(AppId)">@T["Open store page"] <span aria-hidden="true">→</span></a>
+                }
+            </div>
+            @if (publishedReleases.Count == 0)
+            {
+                <p class="panel-empty">@T["No releases from this application have been published."]</p>
+            }
+            else
+            {
+                <div class="draft-list published-list">
+                    @foreach (var release in publishedReleases)
+                    {
+                        <a class="draft-row" href="@release.ReleaseUrl">
+                            <span class="target-badge">@release.Platform / @release.Architecture</span>
+                            <span><strong>@release.DisplayVersion</strong><small>@release.ChannelId · @T["build {0}", release.Build] · @release.PublishedAtUtc.ToLocalTime().ToString("g")</small></span>
+                            <span class="status-badge">@T["Published"]</span>
+                        </a>
+                    }
+                </div>
+            }
         </section>
 
         <aside class="admin-side">
@@ -114,6 +140,7 @@ else
     private AppView? app;
     private bool notFound;
     private IReadOnlyList<DraftView> drafts = [];
+    private IReadOnlyList<PublishedReleaseView> publishedReleases = [];
     private string? appError, channelError, draftError;
 
     protected override async Task OnParametersSetAsync()
@@ -122,6 +149,7 @@ else
         {
             app = await Releases.GetAppAsync(AppId);
             drafts = await Releases.ListDraftsAsync(AppId);
+            publishedReleases = (await Storefront.GetAppAsync(AppId))?.Releases ?? [];
         }
         catch (ManagementException error) when (error is ManagementNotFoundException or ManagementValidationException)
         {

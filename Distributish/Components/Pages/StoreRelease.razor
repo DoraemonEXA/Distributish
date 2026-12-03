@@ -1,0 +1,66 @@
+@page "/releases/{ReleaseId:guid}"
+@using Distributish.Storage
+@inject StorefrontService Storefront
+
+<PageTitle>@(view?.Release.DisplayVersion ?? T["Release"]) · Distributish</PageTitle>
+
+@if (view is null)
+{
+    <section class="empty-state">
+        <h1>@T["Release not found"]</h1>
+        <p>@T["This release is not published, or it does not exist."]</p>
+        <a class="button button-primary" href="/">@T["Back to the store"]</a>
+    </section>
+}
+else
+{
+    var release = view.Release;
+    <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
+        <a href="/">@T["Store"]</a><span>/</span>
+        <a href="/apps/@Uri.EscapeDataString(release.AppId)">@view.AppName</a><span>/</span>
+        <span>@release.DisplayVersion</span>
+    </nav>
+    <header class="app-heading release-heading">
+        <img class="app-logo-large" src="@($"/api/v1/apps/{Uri.EscapeDataString(release.AppId)}/logo")" alt="" />
+        <div>
+            <p class="eyebrow">@view.AppName</p>
+            <h1>@release.DisplayVersion</h1>
+            <div class="release-label-row">
+                <span class="channel-badge">@release.ChannelId</span>
+                <span class="target-badge">@release.Platform / @release.Architecture</span>
+                <span class="build-label">@T["build {0}", release.Build]</span>
+            </div>
+        </div>
+    </header>
+
+    <div class="release-page-grid">
+        <section class="panel release-notes-panel">
+            <h2>@T["Release notes"]</h2>
+            <pre>@(string.IsNullOrWhiteSpace(release.ReleaseNotes) ? T["No release notes."] : release.ReleaseNotes)</pre>
+        </section>
+        <aside class="panel download-panel">
+            <h2>@T["Full installer"]</h2>
+            <dl class="release-metadata">
+                <div><dt>@T["File name"]</dt><dd class="file-name">@release.Artifact.FileName</dd></div>
+                <div><dt>@T["File size"]</dt><dd>@T["{0} bytes", release.Artifact.Length.ToString("N0")]</dd></div>
+                <div><dt>SHA-256</dt><dd><code>@release.Artifact.Sha256</code></dd></div>
+                <div><dt>@T["Published"]</dt><dd>@release.PublishedAtUtc.ToLocalTime().ToString("g")</dd></div>
+            </dl>
+            <a class="button button-primary full-button" href="@release.DownloadUrl" download>@T["Download {0}", release.Artifact.FileName]</a>
+            <p>@T["This permanent link always downloads these exact bytes."]</p>
+        </aside>
+    </div>
+}
+
+@code {
+    [Parameter] public Guid ReleaseId { get; set; }
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+    private StoreReleaseView? view;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        view = await Storefront.GetReleaseAsync(ReleaseId);
+        if (view is null && HttpContext is not null)
+            HttpContext.Response.StatusCode = StatusCodes.Status404NotFound;
+    }
+}

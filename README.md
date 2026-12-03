@@ -2,7 +2,7 @@
 
 Distributish 用于自托管游戏和应用的发布。发布者上传安装包、资源包和补丁，用户在应用商店页面查看 Logo、版本、更新日志并下载，客户端也可以通过 HTTP 查询适用的更新。
 
-**当前里程碑为 M2。** 管理员和 CI 可以为一个发布草稿上传、续传和替换完整安装包。草稿页提供英文和简体中文界面。单个安装包最大 4 GiB，未完成上传从最近一次写入起保留 24 小时。商店发布和公开下载在 M3 交付。[MVP 开发清单](MVP.md)
+**当前里程碑为 M3。** 管理员和 CI 可以发布已就绪的完整安装包。用户在双语商店按渠道、平台和架构选包。每个已发布版本都有固定下载地址，发布新版后仍可续传旧包。单个安装包最大 4 GiB，未完成上传从最近一次写入起保留 24 小时。[MVP 开发清单](MVP.md)
 
 ## 本地运行
 
@@ -63,6 +63,23 @@ $result = Invoke-RestMethod "$api/uploads/$($session.id)" -Headers $headers
 - `uploadUrl` 是 tus 创建资源的入口。首次传输使用 tus 1.0 的 `POST`，提交 `Upload-Length`，以及 `sessionId`、`releaseId`、`filename`、`sha256` 四项 `Upload-Metadata`，每个值分别按 UTF-8 编码后转为 Base64。
 - `resourceUrl` 是当前会话的续传地址。用 `HEAD` 获取 `Upload-Offset`，从该偏移用 `PATCH` 提交下一段字节。tus 请求同样携带 Bearer 凭据及 `Tus-Resumable: 1.0.0`。用过期偏移收到 `409` 时重新读取偏移。建议每次发送 8 MiB。
 - 字节传齐后，按原会话 ID 查询 `status`。在 `verifying` 或 `waitingRetry` 时等待服务端处理，`ready` 时读取 `artifact` 的长度与 SHA-256。校验失败、取消和过期的会话在响应中给出相应状态。原草稿及其已有安装包可继续查看。[M2 上传实现方案](docs/m2-uploads.md)
+
+### 发布与下载完整安装包
+
+管理员可在草稿页核对版本、更新日志、文件名、长度和 SHA-256 后确认发布。CI 应读取已就绪草稿，核对当前包，提交所审核的修订号。下例沿用上文的 `$api`、`$headers`、`$draft` 和源文件摘要 `$sha`。
+
+```powershell
+$ready = Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
+if ($ready.currentArtifact.sha256 -ne $sha) { throw '当前安装包与源文件不符' }
+$body = @{ expectedRevision = $ready.revision } | ConvertTo-Json
+$published = Invoke-RestMethod "$api/drafts/$($draft.id)/publish" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+$url = [Uri]::new([Uri]$api, $published.downloadUrl).AbsoluteUri
+curl.exe -f -C - -o setup.bin $url
+```
+
+成功返回 `200`，其中 `releaseUrl` 可分享给用户，`downloadUrl` 支持匿名 GET、HEAD 和 Range。响应丢失后可用同一 Release ID 和原请求体重试。首次发布时，草稿修订过期、有活动上传或缺少就绪包都会返回 `409`。同一应用、渠道、平台和架构的安装包 build 必须严格递增，过低时响应包含 `highestPublishedBuild`。
+
+商店首页位于 `/`，应用详情位于 `/apps/{appId}`。只有已发布版本的应用才会出现在商店，只有 `beta` 的应用会标明该渠道。历史版本显示原日志并提供原安装包，应用名称与 Logo 取当前值。[M3 发布与下载方案](docs/m3-publishing.md)
 
 ## MVP 架构
 
