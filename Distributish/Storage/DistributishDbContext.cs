@@ -7,6 +7,8 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<DistributionApp> Apps => Set<DistributionApp>();
     public DbSet<DistributionChannel> Channels => Set<DistributionChannel>();
     public DbSet<ReleaseDraft> Releases => Set<ReleaseDraft>();
+    public DbSet<ReleaseArtifact> Artifacts => Set<ReleaseArtifact>();
+    public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
     public DbSet<UsedTotpCode> UsedTotpCodes => Set<UsedTotpCode>();
     public DbSet<TotpCredentialState> TotpCredentialStates => Set<TotpCredentialState>();
 
@@ -45,6 +47,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.Property(release => release.DisplayVersion).HasMaxLength(100);
             entity.Property(release => release.ReleaseNotes).HasMaxLength(32_000);
             entity.Property(release => release.Revision).IsConcurrencyToken();
+            entity.Property(release => release.ActiveUploadSessionId).HasMaxLength(64);
             entity.HasIndex(release => new
             {
                 release.AppId,
@@ -62,6 +65,41 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.HasOne(release => release.Channel)
                 .WithMany(channel => channel.Releases)
                 .HasForeignKey(release => new { release.AppId, release.ChannelId })
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ReleaseArtifact>(entity =>
+        {
+            entity.ToTable("Artifacts");
+            entity.HasKey(artifact => artifact.Id);
+            entity.Property(artifact => artifact.SourceUploadSessionId).HasMaxLength(64);
+            entity.Property(artifact => artifact.StorageKey).HasMaxLength(100);
+            entity.Property(artifact => artifact.FileName).HasMaxLength(255);
+            entity.Property(artifact => artifact.Sha256).HasMaxLength(64);
+            entity.HasIndex(artifact => artifact.SourceUploadSessionId).IsUnique();
+            entity.HasIndex(artifact => artifact.StorageKey).IsUnique();
+            entity.HasOne<ReleaseDraft>()
+                .WithMany()
+                .HasForeignKey(artifact => artifact.ReleaseId)
+                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<UploadSession>(entity =>
+        {
+            entity.ToTable("UploadSessions");
+            entity.HasKey(upload => upload.Id);
+            entity.Property(upload => upload.Id).HasMaxLength(64);
+            entity.Property(upload => upload.FileName).HasMaxLength(255);
+            entity.Property(upload => upload.DeclaredSha256).HasMaxLength(64);
+            entity.Property(upload => upload.Status).HasMaxLength(32);
+            entity.Property(upload => upload.FinalStorageKey).HasMaxLength(100);
+            entity.Property(upload => upload.ErrorCode).HasMaxLength(64);
+            entity.Property(upload => upload.ErrorMessage).HasMaxLength(1000);
+            entity.HasIndex(upload => upload.ArtifactId).IsUnique();
+            entity.HasIndex(upload => new { upload.ReleaseId, upload.CreatedOrder }).IsUnique();
+            entity.HasOne<ReleaseDraft>()
+                .WithMany()
+                .HasForeignKey(upload => upload.ReleaseId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
 

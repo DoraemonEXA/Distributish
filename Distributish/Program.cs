@@ -24,6 +24,7 @@ builder.Services.AddSingleton<UiText>();
 builder.Services.Configure<RequestLocalizationOptions>(SiteLanguages.Configure);
 builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddDistributishStorage(builder.Configuration, builder.Environment);
+builder.Services.AddUploadProtocol();
 builder.Services.AddDataProtection().SetApplicationName("Distributish");
 builder.Services.AddOptions<KeyManagementOptions>().Configure<DataRootOptions, ILoggerFactory>((options, storage, logs) =>
     options.XmlRepository = new FileSystemXmlRepository(new DirectoryInfo(storage.KeysPath), logs));
@@ -57,6 +58,7 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.UseMiddleware<CookieAntiforgeryMiddleware>();
 app.UseAntiforgery();
+app.UseUploadOffsetTracking();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/admin") || context.Request.Path.StartsWithSegments("/api/v1/manage"))
@@ -69,6 +71,7 @@ app.MapPost("/language", SiteLanguages.Change).AllowAnonymous().ExcludeFromDescr
 app.MapDistributishAuthentication();
 app.MapManagementUiEndpoints();
 app.MapManagementApi();
+app.MapUploadProtocol();
 if (app.Environment.IsDevelopment())
     app.MapOpenApi();
 app.MapRazorComponents<App>();

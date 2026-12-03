@@ -34,10 +34,47 @@ public sealed class ReleaseDraft
     public string ReleaseNotes { get; set; } = string.Empty;
     public long Revision { get; set; } = 1;
     public bool IsDiscarded { get; set; }
+    public Guid? CurrentArtifactId { get; set; }
+    public string? ActiveUploadSessionId { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public DistributionApp App { get; set; } = null!;
     public DistributionChannel Channel { get; set; } = null!;
+}
+
+public sealed class ReleaseArtifact
+{
+    public Guid Id { get; set; }
+    public Guid ReleaseId { get; set; }
+    public required string SourceUploadSessionId { get; set; }
+    public required string StorageKey { get; set; }
+    public required string FileName { get; set; }
+    public long Length { get; set; }
+    public required string Sha256 { get; set; }
+    public bool IsAvailable { get; set; } = true;
+    public DateTimeOffset CreatedAtUtc { get; set; }
+}
+
+public sealed class UploadSession
+{
+    public required string Id { get; set; }
+    public Guid ReleaseId { get; set; }
+    public long ReleaseBuild { get; set; }
+    public long CreatedOrder { get; set; }
+    public required string FileName { get; set; }
+    public long DeclaredLength { get; set; }
+    public required string DeclaredSha256 { get; set; }
+    public long Offset { get; set; }
+    public bool ContentCreated { get; set; }
+    public required string Status { get; set; }
+    public long ExpiresAtUtcTicks { get; set; }
+    public string? FinalStorageKey { get; set; }
+    public Guid? ArtifactId { get; set; }
+    public string? ErrorCode { get; set; }
+    public string? ErrorMessage { get; set; }
+    public int RetryCount { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; }
+    public DateTimeOffset UpdatedAtUtc { get; set; }
 }
 
 public sealed class UsedTotpCode

@@ -1,0 +1,603 @@
+let disposeCurrentPage = () => {};
+let librariesPromise;
+
+async function start() {
+    disposeCurrentPage();
+    disposeCurrentPage = () => {};
+    const root = document.getElementById("package-upload");
+    if (root) {
+        try {
+            await ensureLibraries();
+        } catch {
+            showRootError(root.dataset.copyLibraryError);
+            return;
+        }
+        disposeCurrentPage = await initialize(root);
+    }
+}
+
+start().catch((error) => showRootError(error.message));
+window.Blazor.addEventListener("enhancedload", () => {
+    start().catch((error) => showRootError(error.message));
+});
+
+async function initialize(container) {
+    const elements = {
+        file: container.querySelector("[data-package-file]"),
+        fileLabel: container.querySelector("[data-file-label]"),
+        selection: container.querySelector("[data-file-selection]"),
+        cancel: container.querySelector("[data-cancel-upload]"),
+        remove: container.querySelector("[data-remove-artifact]"),
+        artifact: container.querySelector("[data-current-artifact]"),
+        noArtifact: container.querySelector("[data-no-artifact]"),
+        artifactName: container.querySelector("[data-artifact-name]"),
+        artifactSize: container.querySelector("[data-artifact-size]"),
+        artifactSha: container.querySelector("[data-artifact-sha]"),
+        status: container.querySelector("[data-upload-status]"),
+        statusLabel: container.querySelector("[data-status-label]"),
+        statusBytes: container.querySelector("[data-status-bytes]"),
+        statusDetail: container.querySelector("[data-status-detail]"),
+        progress: container.querySelector("[data-upload-progress]"),
+        error: container.querySelector("[data-upload-error]"),
+        success: container.querySelector("[data-upload-success]"),
+        discardSummary: document.querySelector("[data-discard-file-summary]"),
+        build: document.getElementById("build"),
+    };
+
+    const config = {
+        draftId: container.dataset.draftId,
+        // Keep the server-rendered build as the publisher's reviewed upload target.
+        build: Number(container.dataset.build),
+        draftApi: container.dataset.draftApi,
+        createApi: container.dataset.createApi,
+        uploadApi: container.dataset.uploadApi,
+        maxBytes: Number(container.dataset.maxBytes),
+        token: container.querySelector('input[name="__RequestVerificationToken"]')?.value ?? "",
+    };
+
+    let draft;
+    let session;
+    let upload;
+    let pollTimer;
+    let hashing = false;
+    let disposed = false;
+    let suppressUploadError = false;
+    const handleVisibilityChange = () => {
+        if (document.visibilityState === "visible" && session && isProcessing(session.status)) {
+            pollSession();
+        }
+    };
+
+    elements.file.addEventListener("change", async () => {
+        const file = elements.file.files?.[0];
+        if (!file) {
+            return;
+        }
+
+        clearMessages();
+        if (file.size > config.maxBytes) {
+            showError(copy("tooLarge"));
+            elements.file.value = "";
+            return;
+        }
+        // Retain the File object while allowing the same path to trigger a later change event.
+        elements.file.value = "";
+
+        try {
+            hashing = true;
+            setControlsDisabled(true);
+            elements.selection.textContent = file.name;
+            const sha256 = await hashFile(file, (percent, processed) => {
+                if (disposed) {
+                    return;
+                }
+                renderStatus(copy("hashing", percent), percent, processed, file.size, "");
+            });
+            if (disposed) {
+                return;
+            }
+            session = await createSession(file, sha256);
+            if (normalizeStatus(session.status) === "uploading") {
+                await startUpload(file, sha256, session);
+            } else {
+                renderSession(session);
+                if (isProcessing(session.status)) {
+                    schedulePoll();
+                }
+            }
+        } catch (error) {
+            showError(error.status === 409 ? copy("fileMismatch") : error.message);
+            setControlsDisabled(false);
+        } finally {
+            hashing = false;
+        }
+    });
+
+    elements.cancel.addEventListener("click", async () => {
+        if (!session || !window.confirm(copy("cancelConfirm"))) {
+            return;
+        }
+
+        clearMessages();
+        elements.cancel.disabled = true;
+        try {
+            await request(config.uploadApi + "/" + session.id, { method: "DELETE" });
+            if (disposed) {
+                return;
+            }
+            suppressUploadError = true;
+            const activeUpload = upload;
+            upload = undefined;
+            await activeUpload?.abort();
+            session = undefined;
+            await loadDraft();
+        } catch (error) {
+            if (disposed) {
+                return;
+            }
+            showError(error.message);
+        } finally {
+            elements.cancel.disabled = false;
+        }
+    });
+
+    elements.remove.addEventListener("click", async () => {
+        if (!draft?.currentArtifact || !window.confirm(copy("removeConfirm"))) {
+            return;
+        }
+
+        clearMessages();
+        elements.remove.disabled = true;
+        try {
+            await request(config.draftApi + "/artifact?expectedRevision=" + encodeURIComponent(draft.revision), {
+                method: "DELETE",
+            });
+            if (disposed) {
+                return;
+            }
+            await loadDraft();
+        } catch (error) {
+            if (disposed) {
+                return;
+            }
+            showError(error.message);
+            await loadDraft();
+        } finally {
+            elements.remove.disabled = false;
+        }
+    });
+
+    document.addEventListener("visibilitychange", handleVisibilityChange);
+
+    await loadDraft();
+
+    async function loadDraft() {
+        const loadedDraft = await request(config.draftApi);
+        if (disposed) {
+            return;
+        }
+        draft = loadedDraft;
+        renderArtifact(draft.currentArtifact);
+        updateBuildLock(Boolean(draft.currentArtifact || draft.activeUpload));
+
+        if (draft.activeUpload) {
+            session = draft.activeUpload;
+            renderSession(session);
+            schedulePoll();
+        } else if (draft.lastUpload && isTerminal(draft.lastUpload.status)) {
+            session = draft.lastUpload;
+            renderSession(session);
+        } else if (!session || !isTerminal(session.status)) {
+            session = undefined;
+            renderIdle();
+        }
+        renderDiscardSummary();
+    }
+
+    async function createSession(file, sha256) {
+        const result = await request(config.createApi, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                fileName: file.name,
+                length: file.size,
+                sha256,
+                build: config.build,
+            }),
+        });
+        renderSession(result);
+        return result;
+    }
+
+    async function startUpload(file, sha256, uploadSession) {
+        suppressUploadError = false;
+        const options = {
+            endpoint: uploadSession.uploadUrl,
+            chunkSize: 8 * 1024 * 1024,
+            retryDelays: [0, 1000, 3000, 5000],
+            headers: antiforgeryHeaders(),
+            metadata: {
+                sessionId: uploadSession.id,
+                releaseId: config.draftId,
+                filename: uploadSession.fileName ?? file.name,
+                sha256,
+            },
+            fingerprint: () => Promise.resolve(
+                "distributish/" + config.draftId + "/" + file.size + "/" + sha256,
+            ),
+            removeFingerprintOnSuccess: true,
+            onProgress(bytesUploaded, bytesTotal) {
+                if (disposed || session?.id !== uploadSession.id) {
+                    return;
+                }
+                const percent = bytesTotal === 0 ? 100 : Math.floor(bytesUploaded / bytesTotal * 100);
+                renderStatus(copy("uploading", percent), percent, bytesUploaded, bytesTotal, expiryText(uploadSession));
+            },
+            onError() {
+                if (disposed || suppressUploadError || session?.id !== uploadSession.id) {
+                    return;
+                }
+                recoverAfterUploadError(uploadSession);
+            },
+            onShouldRetry(error) {
+                const status = error.originalResponse?.getStatus?.() ?? 0;
+                return status === 0 || status >= 500;
+            },
+            onSuccess() {
+                if (disposed || session?.id !== uploadSession.id) {
+                    return;
+                }
+                renderStatus(copy("verifying"), 100, file.size, file.size, "");
+                pollSession();
+            },
+        };
+
+        if (uploadSession.resourceUrl) {
+            options.uploadUrl = uploadSession.resourceUrl;
+        }
+
+        upload = new window.tus.Upload(file, options);
+        upload.start();
+        elements.cancel.hidden = false;
+    }
+
+    async function recoverAfterUploadError(uploadSession) {
+        const requestedSessionId = uploadSession.id;
+        try {
+            const loadedSession = await request(config.uploadApi + "/" + requestedSessionId);
+            if (disposed || suppressUploadError || session?.id !== requestedSessionId) {
+                return;
+            }
+
+            upload = undefined;
+            session = loadedSession;
+            renderSession(loadedSession);
+            if (isProcessing(loadedSession.status)) {
+                if (normalizeStatus(loadedSession.status) === "uploading") {
+                    setControlsDisabled(false);
+                    showError(copy("networkError"));
+                }
+                schedulePoll();
+                return;
+            }
+
+            setControlsDisabled(false);
+            await loadDraft();
+        } catch {
+            if (disposed || suppressUploadError || session?.id !== requestedSessionId) {
+                return;
+            }
+            upload = undefined;
+            setControlsDisabled(false);
+            showError(copy("networkError"));
+        }
+    }
+
+    async function pollSession() {
+        if (!session) {
+            return;
+        }
+        const requestedSessionId = session.id;
+        window.clearTimeout(pollTimer);
+        try {
+            const loadedSession = await request(config.uploadApi + "/" + requestedSessionId);
+            if (disposed || session?.id !== requestedSessionId) {
+                return;
+            }
+            session = loadedSession;
+            renderSession(loadedSession);
+            if (isProcessing(loadedSession.status)) {
+                schedulePoll();
+                return;
+            }
+
+            setControlsDisabled(false);
+            if (normalizeStatus(loadedSession.status) === "ready") {
+                await loadDraft();
+            } else if (normalizeStatus(loadedSession.status) === "failed") {
+                await loadDraft();
+            } else if (normalizeStatus(loadedSession.status) === "expired") {
+                await loadDraft();
+            } else if (normalizeStatus(loadedSession.status) === "cancelled") {
+                await loadDraft();
+            }
+        } catch (error) {
+            if (disposed || session?.id !== requestedSessionId) {
+                return;
+            }
+            showError(error.message);
+            schedulePoll();
+        }
+    }
+
+    function schedulePoll() {
+        window.clearTimeout(pollTimer);
+        pollTimer = window.setTimeout(pollSession, 1500);
+    }
+
+    function renderSession(value) {
+        const status = normalizeStatus(value.status);
+        const length = Number(value.length ?? value.declaredLength ?? 0);
+        const offset = Number(value.offset ?? 0);
+        const percent = length === 0 ? 100 : Math.floor(offset / length * 100);
+        let label;
+        if (status === "uploading") {
+            label = copy("uploading", percent);
+        } else if (status === "verifying") {
+            label = copy("verifying");
+        } else if (status === "waitingretry") {
+            label = copy("waitingRetry");
+        } else if (status === "ready") {
+            label = copy("ready");
+        } else if (status === "failed") {
+            label = copy("failed");
+        } else if (status === "cancelled") {
+            label = copy("cancelled");
+        } else if (status === "expired") {
+            label = copy("expired");
+        } else {
+            label = value.status;
+        }
+
+        const complete = ["verifying", "waitingretry", "ready"].includes(status);
+        renderStatus(
+            label,
+            complete ? 100 : percent,
+            complete ? length : offset,
+            length,
+            isProcessing(status) ? expiryText(value) : "",
+        );
+        elements.cancel.hidden = !isProcessing(status);
+        elements.selection.textContent = value.fileName ?? elements.selection.textContent;
+        elements.file.disabled = status === "verifying" || status === "waitingretry";
+        elements.fileLabel.closest("label")?.classList.toggle("is-disabled", elements.file.disabled);
+        updateBuildLock(isProcessing(status) || Boolean(draft?.currentArtifact));
+        renderDiscardSummary();
+        if (isTerminal(status)) {
+            clearMessages();
+        }
+    }
+
+    function renderArtifact(artifact) {
+        const exists = Boolean(artifact);
+        elements.artifact.hidden = !exists;
+        elements.noArtifact.hidden = exists;
+        if (artifact) {
+            elements.artifactName.textContent = artifact.fileName;
+            elements.artifactSize.textContent = formatBytes(artifact.length);
+            elements.artifactSha.textContent = artifact.sha256;
+        }
+    }
+
+    function renderIdle() {
+        setControlsDisabled(false);
+        elements.status.hidden = true;
+        elements.cancel.hidden = true;
+        elements.selection.textContent = "";
+        updateBuildLock(Boolean(draft?.currentArtifact));
+        renderDiscardSummary();
+    }
+
+    function renderStatus(label, percent, completed, total, detail) {
+        elements.status.hidden = false;
+        elements.statusLabel.textContent = label;
+        elements.statusBytes.textContent = copy("bytes", formatBytes(completed), formatBytes(total));
+        elements.progress.value = Math.max(0, Math.min(100, percent));
+        elements.statusDetail.textContent = detail;
+    }
+
+    function renderDiscardSummary() {
+        if (!elements.discardSummary) {
+            return;
+        }
+        const parts = [];
+        if (draft?.currentArtifact) {
+            parts.push(copy("currentPackage") + ": " + draft.currentArtifact.fileName);
+        }
+        if (session && isProcessing(session.status)) {
+            const length = Number(session.length ?? session.declaredLength ?? 0);
+            const offset = Number(session.offset ?? 0);
+            const percent = length === 0 ? 100 : Math.floor(offset / length * 100);
+            parts.push(copy("uploadProgress") + ": " + (session.fileName ?? "") + " (" + percent + "%)");
+        }
+        elements.discardSummary.textContent = parts.length ? parts.join(" · ") : copy("noPackage");
+    }
+
+    function updateBuildLock(locked) {
+        if (!elements.build) {
+            return;
+        }
+        elements.build.readOnly = locked;
+        elements.build.setAttribute("aria-disabled", String(locked));
+    }
+
+    function setControlsDisabled(disabled) {
+        elements.file.disabled = disabled;
+        elements.fileLabel.closest("label")?.classList.toggle("is-disabled", disabled);
+        if (!hashing) {
+            elements.cancel.disabled = disabled;
+        }
+    }
+
+    async function request(url, options = {}) {
+        const headers = new Headers(options.headers);
+        for (const [key, value] of Object.entries(antiforgeryHeaders())) {
+            headers.set(key, value);
+        }
+        headers.set("Accept", "application/json");
+        const response = await fetch(url, { ...options, headers, cache: "no-store" });
+        if (!response.ok) {
+            let message = copy("networkError");
+            try {
+                const problem = JSON.parse(await response.text());
+                if (!document.documentElement.lang.toLowerCase().startsWith("zh")) {
+                    message = problem.detail || problem.title || message;
+                }
+            } catch {
+                // Keep the localized fallback.
+            }
+            const error = new Error(message);
+            error.status = response.status;
+            throw error;
+        }
+        const body = await response.text();
+        if (!body) {
+            return undefined;
+        }
+        return JSON.parse(body);
+    }
+
+    function antiforgeryHeaders() {
+        return config.token ? { RequestVerificationToken: config.token } : {};
+    }
+
+    function clearMessages() {
+        elements.error.hidden = true;
+        elements.success.hidden = true;
+    }
+
+    function showError(message) {
+        elements.error.textContent = message;
+        elements.error.hidden = false;
+        elements.success.hidden = true;
+    }
+
+    function showSuccess(message) {
+        elements.success.textContent = message;
+        elements.success.hidden = false;
+        elements.error.hidden = true;
+    }
+
+    function copy(name, ...values) {
+        const dataName = "copy" + name.charAt(0).toUpperCase() + name.slice(1);
+        const template = container.dataset[dataName] ?? "";
+        return values.reduce(
+            (result, value, index) => result.replaceAll("{" + index + "}", String(value)),
+            template,
+        );
+    }
+
+    return () => {
+        disposed = true;
+        suppressUploadError = true;
+        window.clearTimeout(pollTimer);
+        document.removeEventListener("visibilitychange", handleVisibilityChange);
+        upload?.abort().catch(() => {});
+    };
+}
+
+function ensureLibraries() {
+    if (!librariesPromise) {
+        const module = document.getElementById("admin-draft-module");
+        librariesPromise = Promise.all([
+            loadScript(module?.dataset.tusSrc, () => Boolean(window.tus)),
+            loadScript(module?.dataset.hashSrc, () => Boolean(window.hashwasm)),
+        ]);
+    }
+    return librariesPromise;
+}
+
+function loadScript(source, isLoaded) {
+    if (isLoaded()) {
+        return Promise.resolve();
+    }
+    if (!source) {
+        return Promise.reject(new Error("The upload library could not be loaded."));
+    }
+
+    return new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = source;
+        script.onload = () => isLoaded()
+            ? resolve()
+            : reject(new Error("The upload library could not be initialized."));
+        script.onerror = () => reject(new Error("The upload library could not be loaded."));
+        document.head.appendChild(script);
+    });
+}
+
+async function hashFile(file, onProgress) {
+    const hasher = await window.hashwasm.createSHA256();
+    hasher.init();
+    const chunkSize = 8 * 1024 * 1024;
+    for (let offset = 0; offset < file.size; offset += chunkSize) {
+        const chunk = new Uint8Array(await file.slice(offset, offset + chunkSize).arrayBuffer());
+        hasher.update(chunk);
+        const processed = Math.min(file.size, offset + chunk.length);
+        onProgress(Math.floor(processed / file.size * 100), processed);
+    }
+    if (file.size === 0) {
+        onProgress(100, 0);
+    }
+    return hasher.digest();
+}
+
+function normalizeStatus(status) {
+    return String(status ?? "").replaceAll("_", "").replaceAll("-", "").toLowerCase();
+}
+
+function isProcessing(status) {
+    return ["uploading", "verifying", "waitingretry"].includes(normalizeStatus(status));
+}
+
+function isTerminal(status) {
+    return ["ready", "failed", "cancelled", "expired"].includes(normalizeStatus(status));
+}
+
+function expiryText(session) {
+    if (!session.expiresAtUtc) {
+        return "";
+    }
+    const date = new Date(session.expiresAtUtc);
+    if (Number.isNaN(date.valueOf())) {
+        return "";
+    }
+    const root = document.getElementById("package-upload");
+    const template = root?.dataset.copyExpires ?? "Expires {0}";
+    return template.replace("{0}", new Intl.DateTimeFormat(undefined, {
+        dateStyle: "medium",
+        timeStyle: "short",
+    }).format(date));
+}
+
+function formatBytes(value) {
+    const bytes = Number(value);
+    if (!Number.isFinite(bytes) || bytes <= 0) {
+        return "0 B";
+    }
+    const units = ["B", "KiB", "MiB", "GiB"];
+    const unit = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+    const amount = bytes / (1024 ** unit);
+    const formatted = new Intl.NumberFormat(undefined, {
+        maximumFractionDigits: unit === 0 ? 0 : 1,
+    }).format(amount);
+    return formatted + " " + units[unit];
+}
+
+function showRootError(message) {
+    const target = document.querySelector("[data-upload-error]");
+    if (target) {
+        target.textContent = message;
+        target.hidden = false;
+    }
+}

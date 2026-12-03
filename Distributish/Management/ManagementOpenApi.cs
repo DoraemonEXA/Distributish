@@ -33,8 +33,109 @@ internal static class ManagementOpenApi
                     new() { [new OpenApiSecuritySchemeReference("CiBearer", document)] = [] },
                     new() { [new OpenApiSecuritySchemeReference("AdminCookie", document)] = [] }
                 ];
+                AddTusProtocolPaths(document);
                 return Task.CompletedTask;
             });
         });
+    }
+
+    private static void AddTusProtocolPaths(OpenApiDocument document)
+    {
+        document.Paths ??= new OpenApiPaths();
+        document.Paths[UploadProtocol.CollectionPath] = new OpenApiPathItem
+        {
+            Description = "tus 1.0 upload creation endpoint. Reserve a session with the draft upload API first.",
+            Operations = new()
+            {
+                [HttpMethod.Post] = new OpenApiOperation
+                {
+                    OperationId = "CreateTusUploadContent",
+                    Summary = "Create content for a reserved upload session",
+                    Parameters =
+                    [
+                        Header("Tus-Resumable", "Must be 1.0.0."),
+                        Header("Upload-Length", "Declared installer length in bytes, at most 4 GiB.", JsonSchemaType.Integer),
+                        Header("Upload-Metadata", "Base64-encoded sessionId, releaseId, filename, and sha256 values.")
+                    ],
+                    Responses = Responses(
+                        ("201", "Created. Location identifies the stable resumable upload URL."),
+                        ("409", "The reservation is stale, already used, or does not match the metadata."),
+                        ("413", "Upload-Length exceeds 4 GiB."))
+                }
+            }
+        };
+
+        document.Paths[$"{UploadProtocol.CollectionPath}/{{sessionId}}"] = new OpenApiPathItem
+        {
+            Description = "Stable tus resource URL returned by content creation and upload-session status.",
+            Parameters =
+            [
+                new OpenApiParameter
+                {
+                    Name = "sessionId",
+                    In = ParameterLocation.Path,
+                    Required = true,
+                    Description = "The 32-character upload session ID.",
+                    Schema = new OpenApiSchema { Type = JsonSchemaType.String }
+                }
+            ],
+            Operations = new()
+            {
+                [HttpMethod.Head] = new OpenApiOperation
+                {
+                    OperationId = "GetTusUploadOffset",
+                    Summary = "Read the committed upload offset",
+                    Parameters = [Header("Tus-Resumable", "Must be 1.0.0.")],
+                    Responses = Responses(
+                        ("200", "Returns Upload-Offset, Upload-Length, Upload-Expires, and Cache-Control: no-store."),
+                        ("410", "The upload session expired or is no longer available."))
+                },
+                [HttpMethod.Patch] = new OpenApiOperation
+                {
+                    OperationId = "AppendTusUploadContent",
+                    Summary = "Append bytes at the committed offset",
+                    Parameters =
+                    [
+                        Header("Tus-Resumable", "Must be 1.0.0."),
+                        Header("Upload-Offset", "Must equal the current committed offset.", JsonSchemaType.Integer)
+                    ],
+                    RequestBody = new OpenApiRequestBody
+                    {
+                        Required = true,
+                        Description = "The next installer byte range.",
+                        Content = new Dictionary<string, OpenApiMediaType>
+                        {
+                            ["application/offset+octet-stream"] = new()
+                            {
+                                Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" }
+                            }
+                        }
+                    },
+                    Responses = Responses(
+                        ("204", "Bytes persisted. Upload-Offset contains the next offset."),
+                        ("409", "Upload-Offset is stale or the session is no longer writable."),
+                        ("410", "The upload session expired or is no longer available."))
+                }
+            }
+        };
+    }
+
+    private static OpenApiParameter Header(string name, string description, JsonSchemaType type = JsonSchemaType.String) => new()
+    {
+        Name = name,
+        In = ParameterLocation.Header,
+        Required = true,
+        Description = description,
+        Schema = new OpenApiSchema { Type = type }
+    };
+
+    private static OpenApiResponses Responses(params (string Status, string Description)[] values)
+    {
+        var responses = new OpenApiResponses();
+        foreach (var (status, description) in values)
+        {
+            responses[status] = new OpenApiResponse { Description = description };
+        }
+        return responses;
     }
 }

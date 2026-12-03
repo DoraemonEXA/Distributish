@@ -23,6 +23,11 @@ public static class StorageSetup
             dbOptions.UseSqlite(connectionString);
         });
         services.AddScoped<ReleaseManagementService>();
+        services.AddScoped<UploadManagementService>();
+        services.AddSingleton<UploadMaintenanceSignal>();
+        services.AddSingleton<UploadOperationLeases>();
+        services.AddSingleton<UploadMaintenanceService>();
+        services.AddHostedService<UploadFinalizationWorker>();
         services.AddSingleton<LogoService>();
         return services;
     }
@@ -93,6 +98,9 @@ public static class StorageSetup
             Directory.CreateDirectory(options.RootPath);
             Directory.CreateDirectory(options.LogosPath);
             Directory.CreateDirectory(options.KeysPath);
+            Directory.CreateDirectory(options.UploadsPath);
+            Directory.CreateDirectory(options.ArtifactsPath);
+            VerifyUploadMove(options);
             var probePath = Path.Combine(options.RootPath, $".write-probe-{Guid.NewGuid():N}");
             using var probe = new FileStream(
                 probePath,
@@ -108,6 +116,25 @@ public static class StorageSetup
             throw new InvalidOperationException(
                 $"Distributish data root cannot be initialized: {options.RootPath}",
                 exception);
+        }
+    }
+
+    private static void VerifyUploadMove(DataRootOptions options)
+    {
+        // Directory.Move refuses cross-volume moves even when a child of the data root is a mount point.
+        var probe = Directory.CreateDirectory(Path.Combine(options.UploadsPath, $".move-probe-{Guid.NewGuid():N}"));
+        try
+        {
+            probe.MoveTo(Path.Combine(options.ArtifactsPath, probe.Name));
+        }
+        catch (IOException error)
+        {
+            throw new IOException(
+                $"Upload and artifact directories must support same-volume moves: {options.UploadsPath}, {options.ArtifactsPath}", error);
+        }
+        finally
+        {
+            probe.Delete();
         }
     }
 

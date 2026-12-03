@@ -2,7 +2,7 @@
 
 Distributish 用于自托管游戏和应用的发布。发布者上传安装包、资源包和补丁，用户在应用商店页面查看 Logo、版本、更新日志并下载，客户端也可以通过 HTTP 查询适用的更新。
 
-**当前里程碑为 M1.1。** 管理员和 CI 可以创建应用、管理渠道、上传应用 Logo，并保存、编辑和丢弃安装包草稿。SQLite 和 Logo 文件保存在同一数据目录内。M1.1 增加了简体中文界面和管理后台的网站设置面板。包文件上传从 M2 开始，商店发布和公开下载从 M3 开始。[MVP 开发清单](MVP.md)
+**当前里程碑为 M2。** 管理员和 CI 可以为一个发布草稿上传、续传和替换完整安装包。草稿页提供英文和简体中文界面。单个安装包最大 4 GiB，未完成上传从最近一次写入起保留 24 小时。商店发布和公开下载在 M3 交付。[MVP 开发清单](MVP.md)
 
 ## 本地运行
 
@@ -45,6 +45,24 @@ Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
 ```
 
 对同一目标和 build 重试创建时，`409` 响应内的 `existingReleaseId` 可用于找回草稿。更新草稿时，将上次读取的 `revision` 作为 JSON 字段 `expectedRevision` 提交；丢弃草稿时，在 DELETE 请求的查询参数中传入该值。收到修订冲突后先读回最新内容。演示应用可在管理页上传[示例 Logo](docs/demo/demo-logo.png)，也可用 `PUT /api/v1/manage/apps/demo/logo?expectedRevision=<应用修订号>` 上传 `image/png` 原始字节。
+
+### 上传和续传安装包
+
+浏览器在草稿页选择安装包，计算 SHA-256 后开始上传。断网或服务重启后重新打开同一草稿，选择原文件即可从已保存的偏移继续。进度达到 100% 后，服务端在后台校验并将文件关联到草稿。显示「已就绪」时，新包才成为当前完整安装包。校验过程中可关闭页面。
+
+CI 可以沿用上例的 `$api`、`$headers` 和 `$draft`。先记录源文件摘要并取得上传会话 ID，供任务重试时查询。
+
+```powershell
+$file = Get-Item -LiteralPath './setup.exe'
+$sha = (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash
+$body = @{ build = $draft.build; fileName = $file.Name; length = $file.Length; sha256 = $sha } | ConvertTo-Json
+$session = Invoke-RestMethod "$api/drafts/$($draft.id)/uploads" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+$result = Invoke-RestMethod "$api/uploads/$($session.id)" -Headers $headers
+```
+
+- `uploadUrl` 是 tus 创建资源的入口。首次传输使用 tus 1.0 的 `POST`，提交 `Upload-Length`，以及 `sessionId`、`releaseId`、`filename`、`sha256` 四项 `Upload-Metadata`，每个值分别按 UTF-8 编码后转为 Base64。
+- `resourceUrl` 是当前会话的续传地址。用 `HEAD` 获取 `Upload-Offset`，从该偏移用 `PATCH` 提交下一段字节。tus 请求同样携带 Bearer 凭据及 `Tus-Resumable: 1.0.0`。用过期偏移收到 `409` 时重新读取偏移。建议每次发送 8 MiB。
+- 字节传齐后，按原会话 ID 查询 `status`。在 `verifying` 或 `waitingRetry` 时等待服务端处理，`ready` 时读取 `artifact` 的长度与 SHA-256。校验失败、取消和过期的会话在响应中给出相应状态。原草稿及其已有安装包可继续查看。[M2 上传实现方案](docs/m2-uploads.md)
 
 ## MVP 架构
 

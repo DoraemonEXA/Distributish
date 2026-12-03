@@ -56,6 +56,65 @@ internal static class ManagementApi
             await releases.DiscardDraftAsync(id, expectedRevision, ct);
             return TypedResults.NoContent();
         }).ProducesProblem(409);
+
+        group.MapPost("/drafts/{id:guid}/uploads", async (
+            Guid id,
+            CreateUploadRequest request,
+            UploadManagementService uploads,
+            IUploadContentStore content,
+            CancellationToken ct) =>
+        {
+            var upload = await uploads.CreateUploadAsync(id, request, ct);
+            if (upload.Status == UploadStatuses.Uploading
+                && upload.ResourceUrl is null
+                && await content.GetOffsetAsync(upload.Id, ct) is not null)
+            {
+                await uploads.MarkContentCreatedAsync(Guid.ParseExact(upload.Id, "N"), ct);
+                upload = await uploads.GetUploadAsync(upload.Id, ct);
+            }
+            return TypedResults.Created($"{Prefix}/uploads/{upload.Id}", ToHttpView(upload));
+        }).Produces<UploadHttpView>(StatusCodes.Status201Created).ProducesProblem(409)
+          .WithDescription("""
+              Reserve an upload or recover the active session with the same length and SHA-256.
+              For a file containing the three UTF-8 bytes of `abc`, send
+              `{"build":120,"fileName":"example.bin","length":3,"sha256":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}`.
+              If another file is already uploading, the response is HTTP 409 with the draft's currentRevision.
+              """);
+        group.MapGet("/uploads/{id:guid}", async (
+            Guid id,
+            UploadManagementService uploads,
+            IUploadContentStore content,
+            CancellationToken ct) =>
+        {
+            await uploads.ExpireUploadIfNeededAsync(id, ct);
+            var upload = await uploads.GetUploadAsync(id, ct);
+            if (upload.Status == UploadStatuses.Uploading
+                && upload.ResourceUrl is null
+                && await content.GetOffsetAsync(upload.Id, ct) is not null)
+            {
+                await uploads.MarkContentCreatedAsync(id, ct);
+                upload = await uploads.GetUploadAsync(id, ct);
+            }
+            return ToHttpView(upload);
+        }).WithDescription("""
+            Look up the original session after an interruption or a lost final PATCH response.
+            For example, a session with `status: "uploading"` and `offset: 8388608` has received 8 MiB.
+            HEAD the resourceUrl before the next PATCH. When status is ready, artifact contains the verified package ID, length and SHA-256.
+            """);
+        group.MapDelete("/uploads/{id:guid}", async (Guid id, UploadManagementService uploads, CancellationToken ct) =>
+        {
+            await uploads.CancelUploadAsync(id, ct);
+            return TypedResults.NoContent();
+        });
+        group.MapDelete("/drafts/{id:guid}/artifact", async (
+            Guid id,
+            long expectedRevision,
+            UploadManagementService uploads,
+            CancellationToken ct) =>
+        {
+            await uploads.RemoveCurrentArtifactAsync(id, expectedRevision, ct);
+            return TypedResults.NoContent();
+        }).ProducesProblem(409);
     }
 
     private static async ValueTask<object?> HandleManagementErrors(EndpointFilterInvocationContext context, EndpointFilterDelegate next)
@@ -82,4 +141,36 @@ internal static class ManagementApi
             return Results.Problem(statusCode: 404, detail: error.Message);
         }
     }
+
+    private static UploadHttpView ToHttpView(UploadSessionView upload) => new(
+        upload.Id,
+        upload.ReleaseId,
+        upload.FileName,
+        upload.DeclaredLength,
+        upload.DeclaredSha256,
+        upload.Offset,
+        upload.Status,
+        upload.ExpiresAtUtc,
+        upload.ErrorCode,
+        upload.ErrorMessage,
+        upload.Artifact,
+        UploadProtocol.CollectionPath,
+        upload.ResourceUrl,
+        upload.ResourceUrl is not null);
+
+    internal sealed record UploadHttpView(
+        string Id,
+        Guid ReleaseId,
+        string FileName,
+        long Length,
+        string Sha256,
+        long Offset,
+        string Status,
+        DateTimeOffset ExpiresAtUtc,
+        string? ErrorCode,
+        string? ErrorMessage,
+        ArtifactView? Artifact,
+        string UploadUrl,
+        string? ResourceUrl,
+        bool ContentCreated);
 }

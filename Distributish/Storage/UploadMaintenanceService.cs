@@ -1,0 +1,464 @@
+using System.Security.Cryptography;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+
+namespace Distributish.Storage;
+
+public sealed class UploadMaintenanceService(
+    IDbContextFactory<DistributishDbContext> dbFactory,
+    IUploadContentStore contentStore,
+    DataRootOptions options,
+    TimeProvider timeProvider,
+    UploadOperationLeases operationLeases,
+    ILogger<UploadMaintenanceService> logger)
+{
+    private readonly SemaphoreSlim gate = new(1, 1);
+
+    public async Task RunOnceAsync(CancellationToken cancellationToken = default)
+    {
+        await RunCoreAsync(collectOrphans: true, cancellationToken);
+    }
+
+    internal async Task RunPendingAsync(CancellationToken cancellationToken = default)
+    {
+        await RunCoreAsync(collectOrphans: false, cancellationToken);
+    }
+
+    private async Task RunCoreAsync(bool collectOrphans, CancellationToken cancellationToken)
+    {
+        await gate.WaitAsync(cancellationToken);
+        try
+        {
+            await RecoverCompletedUploadsAsync(cancellationToken);
+            await ExpireSessionsAsync(cancellationToken);
+            await FinalizePendingAsync(cancellationToken);
+            if (collectOrphans)
+            {
+                await CollectOrphansAsync(cancellationToken);
+            }
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private async Task RecoverCompletedUploadsAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var candidates = await db.UploadSessions.AsNoTracking()
+            .Where(item => item.Status == UploadStatuses.Uploading)
+            .Select(item => new { item.Id, item.DeclaredLength })
+            .ToListAsync(cancellationToken);
+        foreach (var candidate in candidates)
+        {
+            await using var operationLease = operationLeases.TryAcquire(candidate.Id);
+            if (operationLease is null)
+            {
+                continue;
+            }
+            var offset = await contentStore.GetOffsetAsync(candidate.Id, cancellationToken);
+            if (offset is null)
+            {
+                continue;
+            }
+            var contentPath = await contentStore.GetContentPathAsync(candidate.Id, cancellationToken);
+            var lastWriteTicks = contentPath is not null && File.Exists(contentPath)
+                ? new DateTimeOffset(File.GetLastWriteTimeUtc(contentPath), TimeSpan.Zero).UtcTicks
+                : 0;
+            var now = timeProvider.GetUtcNow();
+            var observedExpiry = lastWriteTicks > 0
+                ? lastWriteTicks + UploadManagementService.SessionLifetime.Ticks
+                : 0;
+            await db.UploadSessions
+                .Where(item => item.Id == candidate.Id
+                    && item.Status == UploadStatuses.Uploading
+                    && db.Releases.Any(release => release.Id == item.ReleaseId
+                        && !release.IsDiscarded
+                        && release.ActiveUploadSessionId == item.Id))
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.Offset, item =>
+                        offset.Value > item.Offset ? offset.Value : item.Offset)
+                    .SetProperty(item => item.ExpiresAtUtcTicks, item =>
+                        offset.Value > item.Offset && observedExpiry > item.ExpiresAtUtcTicks
+                            ? observedExpiry
+                            : item.ExpiresAtUtcTicks)
+                    .SetProperty(item => item.Status, item =>
+                        offset.Value == item.DeclaredLength
+                            && (offset.Value > item.Offset && observedExpiry > item.ExpiresAtUtcTicks
+                                ? observedExpiry
+                                : item.ExpiresAtUtcTicks) > now.UtcTicks
+                            ? UploadStatuses.Verifying
+                            : item.Status)
+                    .SetProperty(item => item.UpdatedAtUtc, now),
+                    cancellationToken);
+        }
+    }
+
+    private async Task ExpireSessionsAsync(CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var ids = await db.UploadSessions.AsNoTracking()
+            .Where(item => (item.Status == UploadStatuses.Uploading
+                    || item.Status == UploadStatuses.Verifying
+                    || item.Status == UploadStatuses.WaitingRetry)
+                && item.ExpiresAtUtcTicks <= now.UtcTicks)
+            .Select(item => item.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var id in ids)
+        {
+            await using var operationLease = operationLeases.TryAcquire(id);
+            if (operationLease is null)
+            {
+                continue;
+            }
+            db.ChangeTracker.Clear();
+            var session = await db.UploadSessions
+                .SingleOrDefaultAsync(item => item.Id == id, cancellationToken);
+            if (session is null
+                || !UploadStatuses.IsActive(session.Status)
+                || session.ExpiresAtUtcTicks > now.UtcTicks)
+            {
+                continue;
+            }
+            session.Status = UploadStatuses.Expired;
+            session.ErrorCode = "expired";
+            session.ErrorMessage = "The upload expired before it became ready.";
+            session.UpdatedAtUtc = now;
+            var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+            if (release.ActiveUploadSessionId == session.Id)
+            {
+                release.ActiveUploadSessionId = null;
+                release.Revision++;
+                release.UpdatedAtUtc = now;
+            }
+            await db.SaveChangesAsync(cancellationToken);
+        }
+    }
+
+    private async Task FinalizePendingAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var ids = await db.UploadSessions.AsNoTracking()
+            .Where(item => item.Status == UploadStatuses.Verifying
+                || item.Status == UploadStatuses.WaitingRetry)
+            .Select(item => item.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var id in ids)
+        {
+            await using var operationLease = operationLeases.TryAcquire(id);
+            if (operationLease is null)
+            {
+                continue;
+            }
+            try
+            {
+                await FinalizeAsync(id, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (Exception exception) when (exception is IOException
+                or UnauthorizedAccessException
+                or SqliteException
+                or DbUpdateException)
+            {
+                logger.LogWarning(exception, "Upload {UploadId} will be retried.", id);
+                await MarkForRetryAsync(id, exception, cancellationToken);
+            }
+        }
+    }
+
+    private async Task FinalizeAsync(string id, CancellationToken cancellationToken)
+    {
+        UploadSession session;
+        await using (var readDb = await dbFactory.CreateDbContextAsync(cancellationToken))
+        {
+            session = await readDb.UploadSessions.AsNoTracking()
+                .SingleAsync(item => item.Id == id, cancellationToken);
+        }
+        if (timeProvider.GetUtcNow().UtcTicks >= session.ExpiresAtUtcTicks)
+        {
+            return;
+        }
+
+        var storageKey = session.FinalStorageKey;
+        if (storageKey is null)
+        {
+            storageKey = $"{Guid.NewGuid():N}.bin";
+            await using var keyDb = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var updated = await keyDb.UploadSessions
+                .Where(item => item.Id == id
+                    && (item.Status == UploadStatuses.Verifying
+                        || item.Status == UploadStatuses.WaitingRetry)
+                    && item.FinalStorageKey == null)
+                .ExecuteUpdateAsync(setters => setters
+                    .SetProperty(item => item.FinalStorageKey, storageKey)
+                    .SetProperty(item => item.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                    cancellationToken);
+            if (updated == 0)
+            {
+                storageKey = await keyDb.UploadSessions.AsNoTracking()
+                    .Where(item => item.Id == id)
+                    .Select(item => item.FinalStorageKey)
+                    .SingleAsync(cancellationToken);
+            }
+        }
+
+        var finalPath = Path.Combine(options.ArtifactsPath, storageKey!);
+        if (!File.Exists(finalPath))
+        {
+            var contentPath = await contentStore.GetContentPathAsync(id, cancellationToken)
+                ?? throw new IOException($"Upload content '{id}' is missing.");
+            contentPath = Path.GetFullPath(contentPath);
+            var uploadsRoot = Path.GetFullPath(options.UploadsPath)
+                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                + Path.DirectorySeparatorChar;
+            if (!contentPath.StartsWith(uploadsRoot, StringComparison.OrdinalIgnoreCase))
+            {
+                throw new IOException($"Upload content '{id}' is outside the data root.");
+            }
+            var result = await HashPayloadAsync(contentPath, cancellationToken);
+            if (result.Length != session.DeclaredLength
+                || !StringComparer.OrdinalIgnoreCase.Equals(result.Sha256, session.DeclaredSha256))
+            {
+                await MarkFailedAsync(id, "checksumMismatch", "Received bytes do not match the declared length and SHA-256.", cancellationToken);
+                return;
+            }
+            File.Move(contentPath, finalPath);
+        }
+        else
+        {
+            var result = await HashFileAsync(finalPath, cancellationToken);
+            if (result.Length != session.DeclaredLength
+                || !StringComparer.OrdinalIgnoreCase.Equals(result.Sha256, session.DeclaredSha256))
+            {
+                TryDelete(finalPath);
+                await MarkFailedAsync(id, "checksumMismatch", "Received bytes do not match the declared length and SHA-256.", cancellationToken);
+                return;
+            }
+        }
+
+        await AttachAsync(id, storageKey!, cancellationToken);
+        await contentStore.DeleteAsync(id, cancellationToken);
+        await MarkContentCleanedAsync(id, cancellationToken);
+    }
+
+    private async Task AttachAsync(string id, string storageKey, CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var session = await db.UploadSessions.SingleAsync(item => item.Id == id, cancellationToken);
+        if (session.Status == UploadStatuses.Ready)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        if (!UploadStatuses.IsActive(session.Status) || now.UtcTicks >= session.ExpiresAtUtcTicks)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.IsDiscarded
+            || release.Build != session.ReleaseBuild
+            || release.ActiveUploadSessionId != id)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+
+        var artifact = await db.Artifacts.SingleOrDefaultAsync(
+            item => item.SourceUploadSessionId == id,
+            cancellationToken);
+        if (artifact is null)
+        {
+            artifact = new ReleaseArtifact
+            {
+                Id = Guid.NewGuid(),
+                ReleaseId = release.Id,
+                SourceUploadSessionId = id,
+                StorageKey = storageKey,
+                FileName = session.FileName,
+                Length = session.DeclaredLength,
+                Sha256 = session.DeclaredSha256,
+                CreatedAtUtc = now
+            };
+            db.Artifacts.Add(artifact);
+        }
+        release.CurrentArtifactId = artifact.Id;
+        release.ActiveUploadSessionId = null;
+        release.Revision++;
+        release.UpdatedAtUtc = now;
+        session.ArtifactId = artifact.Id;
+        session.Status = UploadStatuses.Ready;
+        session.ErrorCode = null;
+        session.ErrorMessage = null;
+        session.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task MarkFailedAsync(
+        string id,
+        string code,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var session = await db.UploadSessions.SingleAsync(item => item.Id == id, cancellationToken);
+        if (!UploadStatuses.IsActive(session.Status))
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        session.Status = UploadStatuses.Failed;
+        session.ErrorCode = code;
+        session.ErrorMessage = message;
+        session.UpdatedAtUtc = now;
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.ActiveUploadSessionId == id)
+        {
+            release.ActiveUploadSessionId = null;
+            release.Revision++;
+            release.UpdatedAtUtc = now;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private async Task MarkForRetryAsync(string id, Exception exception, CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await db.UploadSessions
+            .Where(item => item.Id == id
+                && (item.Status == UploadStatuses.Verifying
+                    || item.Status == UploadStatuses.WaitingRetry))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.Status, UploadStatuses.WaitingRetry)
+                .SetProperty(item => item.ErrorCode, "storageUnavailable")
+                .SetProperty(item => item.ErrorMessage, exception.Message)
+                .SetProperty(item => item.RetryCount, item => item.RetryCount + 1)
+                .SetProperty(item => item.UpdatedAtUtc, timeProvider.GetUtcNow()),
+                cancellationToken);
+    }
+
+    private async Task CollectOrphansAsync(CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        // A crash can leave tus files after disk creation but before ContentCreated is persisted,
+        // so terminal rows with a false flag must remain part of the periodic sweep.
+        var terminalIds = await db.UploadSessions.AsNoTracking()
+            .Where(item => item.Status == UploadStatuses.Cancelled
+                || item.Status == UploadStatuses.Expired
+                || item.Status == UploadStatuses.Failed
+                || item.Status == UploadStatuses.Ready)
+            .Select(item => item.Id)
+            .ToListAsync(cancellationToken);
+        foreach (var id in terminalIds)
+        {
+            await using var operationLease = operationLeases.TryAcquire(id);
+            if (operationLease is null)
+            {
+                continue;
+            }
+            await contentStore.DeleteAsync(id, cancellationToken);
+            await MarkContentCleanedAsync(id, cancellationToken);
+        }
+
+        var currentArtifactIds = await db.Releases.AsNoTracking()
+            .Where(release => release.CurrentArtifactId != null)
+            .Select(release => release.CurrentArtifactId!.Value)
+            .ToListAsync(cancellationToken);
+        var referencedKeys = (await db.Artifacts.AsNoTracking()
+            .Where(artifact => currentArtifactIds.Contains(artifact.Id))
+            .Select(artifact => artifact.StorageKey)
+            .ToListAsync(cancellationToken))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var pendingKeys = await db.UploadSessions.AsNoTracking()
+            .Where(upload => upload.FinalStorageKey != null
+                && (upload.Status == UploadStatuses.Verifying
+                    || upload.Status == UploadStatuses.WaitingRetry))
+            .Select(upload => upload.FinalStorageKey!)
+            .ToListAsync(cancellationToken);
+        referencedKeys.UnionWith(pendingKeys);
+        var orphanArtifacts = await db.Artifacts
+            .Where(artifact => artifact.IsAvailable && !currentArtifactIds.Contains(artifact.Id))
+            .ToListAsync(cancellationToken);
+        foreach (var artifact in orphanArtifacts)
+        {
+            TryDelete(Path.Combine(options.ArtifactsPath, artifact.StorageKey));
+            artifact.IsAvailable = false;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        foreach (var file in Directory.EnumerateFiles(options.ArtifactsPath, "*.bin"))
+        {
+            if (!referencedKeys.Contains(Path.GetFileName(file)))
+            {
+                TryDelete(file);
+            }
+        }
+    }
+
+    private async Task MarkContentCleanedAsync(string id, CancellationToken cancellationToken)
+    {
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await db.UploadSessions
+            .Where(item => item.Id == id)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ContentCreated, false),
+                cancellationToken);
+    }
+
+    private static async Task<(long Length, string Sha256)> HashPayloadAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.Read,
+            1024 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        stream.Flush(flushToDisk: true);
+        stream.Position = 0;
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return (stream.Length, Convert.ToHexString(hash));
+    }
+
+    private static async Task<(long Length, string Sha256)> HashFileAsync(
+        string path,
+        CancellationToken cancellationToken)
+    {
+        await using var stream = new FileStream(
+            path,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.Read,
+            1024 * 1024,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var hash = await SHA256.HashDataAsync(stream, cancellationToken);
+        return (stream.Length, Convert.ToHexString(hash));
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (IOException)
+        {
+        }
+        catch (UnauthorizedAccessException)
+        {
+        }
+    }
+}
+

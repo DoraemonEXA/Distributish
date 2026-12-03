@@ -6,6 +6,7 @@
     font-family: "Segoe UI Variable", "Segoe UI", system-ui, sans-serif;
 }
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html { min-width: 320px; background: var(--paper); }
 body { margin: 0; color: var(--ink); background: radial-gradient(circle at 15% 6%, rgba(254,104,71,.08), transparent 22rem), var(--paper); font-size: 1rem; line-height: 1.55; }
 button, input, select, textarea { font: inherit; }
@@ -74,7 +75,7 @@ h1:focus { outline: none; }
 .draft-row small { display: block; color: var(--muted); }
 .target-badge, .status-badge, .tag-list span { display: inline-flex; width: fit-content; border-radius: 99px; padding: .28rem .6rem; font-size: .76rem; font-weight: 750; }
 .target-badge, .tag-list span { color: var(--muted); background: var(--surface-raised); }
-.status-badge { color: #19553f; background: #d9eee6; }
+.status-badge { flex: 0 0 auto; color: #19553f; background: #d9eee6; overflow-wrap: normal; white-space: nowrap; word-break: keep-all; }
 .tag-list { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.25rem; }
 .file-name { overflow-wrap: anywhere; }
 .draft-editor { display: grid; grid-template-columns: minmax(0,2fr) minmax(260px,.75fr); align-items: start; gap: 1rem; }
@@ -82,6 +83,28 @@ h1:focus { outline: none; }
 .danger-panel details { margin-top: 1rem; }
 .danger-panel summary { cursor: pointer; font-weight: 700; }
 .danger-panel form { margin-top: 1rem; }
+.upload-panel { margin-bottom: 1rem; }
+.upload-heading, .upload-status-row, .artifact-card, .upload-workflow { display: flex; align-items: center; justify-content: space-between; gap: 1rem; }
+.upload-heading { align-items: flex-start; margin-bottom: 1.25rem; }
+.upload-heading h2, .upload-heading p { margin-top: 0; }
+.upload-heading p, .upload-selection, .discard-file-summary { color: var(--muted); }
+.upload-limit { flex: 0 0 auto; border: 1px solid var(--line); border-radius: 999px; padding: .35rem .65rem; color: var(--muted); font-size: .8rem; font-weight: 700; }
+.artifact-card { align-items: flex-start; border: 1px solid var(--line); border-radius: .8rem; padding: .9rem; background: var(--paper); }
+.artifact-card > div { display: grid; min-width: 0; gap: .2rem; }
+.artifact-card strong, .artifact-card small, .artifact-card code { overflow-wrap: anywhere; }
+.artifact-card small { color: var(--muted); }
+.artifact-card code { font-size: .76rem; }
+.upload-workflow { justify-content: flex-start; margin-top: 1rem; }
+.file-picker { position: relative; overflow: hidden; }
+.file-picker input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.file-picker.is-disabled { cursor: wait; opacity: .6; }
+.draft-editor input[readonly] { color: var(--muted); background: var(--paper); cursor: not-allowed; }
+.upload-selection { min-height: 1.5rem; margin: .65rem 0; overflow-wrap: anywhere; }
+.upload-status { display: grid; gap: .45rem; }
+.upload-status-row span, .upload-status small { color: var(--muted); }
+.upload-status progress { inline-size: 100%; block-size: .8rem; accent-color: var(--ink); }
+.upload-panel .form-error, .upload-panel .form-success { margin-bottom: 0; }
+.discard-file-summary { overflow-wrap: anywhere; font-size: .9rem; }
 .conflict-panel { margin-bottom: 1.25rem; padding: 1rem; border-left: 4px solid var(--accent); background: #fff0e9; }
 .conflict-panel p { margin: .35rem 0 0; }
 .saved-notes { margin-top: .8rem; }
@@ -95,4 +118,8 @@ h1:focus { outline: none; }
     .app-logo-large { width: 78px; height: 78px; }
     .draft-row { grid-template-columns: 1fr auto; }
     .draft-row .target-badge { grid-column: 1 / -1; }
+    .upload-heading, .artifact-card, .upload-status-row { align-items: stretch; flex-direction: column; }
+    .upload-limit { align-self: flex-start; }
+    .artifact-card .button, .upload-workflow .button { width: 100%; }
+    .upload-workflow { align-items: stretch; flex-direction: column; }
 }

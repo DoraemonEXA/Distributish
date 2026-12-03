@@ -11,7 +11,8 @@ internal sealed class ManagementHost(
     string dataRoot,
     string? ciKey = null,
     string? adminTotpSecret = null,
-    TimeProvider? timeProvider = null) : WebApplicationFactory<Program>
+    TimeProvider? timeProvider = null,
+    Action<IServiceCollection>? configureServices = null) : WebApplicationFactory<Program>
 {
     private readonly ConfigurationManager configuration = CreateConfiguration(dataRoot, ciKey, adminTotpSecret);
 
@@ -32,6 +33,8 @@ internal sealed class ManagementHost(
                 services.AddSingleton(timeProvider);
             });
         }
+        if (configureServices is not null)
+            builder.ConfigureServices(configureServices);
     }
 
     public void SetConfiguration(string key, string? value)

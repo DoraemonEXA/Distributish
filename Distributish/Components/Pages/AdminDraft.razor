@@ -33,6 +33,72 @@ else
         <span class="status-badge">@T["Draft"]</span>
     </header>
 
+    <section class="panel upload-panel"
+             id="package-upload"
+             data-draft-id="@DraftId"
+             data-build="@draft.Build"
+             data-draft-api="@($"/api/v1/manage/drafts/{DraftId}")"
+             data-create-api="@($"/api/v1/manage/drafts/{DraftId}/uploads")"
+             data-upload-api="/api/v1/manage/uploads"
+             data-max-bytes="4294967296"
+             data-copy-hashing="@T["Calculating SHA-256… {0}%"]"
+             data-copy-uploading="@T["Uploading… {0}%"]"
+             data-copy-verifying="@T["Upload complete. Verifying on the server…"]"
+             data-copy-waiting-retry="@T["The server is retrying finalization. Your file does not need to be uploaded again."]"
+             data-copy-ready="@T["Package ready."]"
+             data-copy-failed="@T["The package could not be verified. Select the source file and try again."]"
+             data-copy-cancelled="@T["Upload cancelled."]"
+             data-copy-expired="@T["This upload expired. Select the file to start again."]"
+             data-copy-too-large="@T["Packages must not exceed 4 GiB."]"
+             data-copy-network-error="@T["The upload request failed. Check the connection and try again."]"
+             data-copy-library-error="@T["The upload controls could not be loaded. Reload the page and try again."]"
+             data-copy-file-mismatch="@T["This file does not match the active upload. Select the original file or cancel it first."]"
+             data-copy-cancel-confirm="@T["Cancel this upload? The received bytes will be discarded."]"
+             data-copy-remove-confirm="@T["Remove the current package from this draft?"]"
+             data-copy-current-package="@T["Current package"]"
+             data-copy-no-package="@T["No package is attached to this draft."]"
+             data-copy-upload-progress="@T["Upload progress"]"
+             data-copy-expires="@T["Expires {0}"]"
+             data-copy-bytes="@T["{0} of {1}"]">
+        <AntiforgeryToken />
+        <div class="upload-heading">
+            <div>
+                <h2>@T["Full installer"]</h2>
+                <p>@T["Upload one package for this target. Interrupted uploads can be resumed for 24 hours."]</p>
+            </div>
+            <span class="upload-limit">@T["Maximum 4 GiB"]</span>
+        </div>
+
+        <div class="artifact-card" data-current-artifact hidden>
+            <div>
+                <span class="field-label">@T["Current package"]</span>
+                <strong data-artifact-name></strong>
+                <small><span data-artifact-size></span> · <code data-artifact-sha></code></small>
+            </div>
+            <button type="button" class="button button-secondary" data-remove-artifact>@T["Remove package"]</button>
+        </div>
+        <p class="panel-empty" data-no-artifact>@T["No package is attached to this draft."]</p>
+
+        <div class="upload-workflow">
+            <label class="button button-primary file-picker is-disabled">
+                <span data-file-label>@T["Select package"]</span>
+                <input type="file" data-package-file disabled />
+            </label>
+            <button type="button" class="button button-secondary" data-cancel-upload hidden>@T["Cancel upload"]</button>
+        </div>
+        <p class="upload-selection" data-file-selection aria-live="polite"></p>
+        <div class="upload-status" data-upload-status hidden>
+            <div class="upload-status-row">
+                <strong data-status-label></strong>
+                <span data-status-bytes></span>
+            </div>
+            <progress data-upload-progress max="100" value="0"></progress>
+            <small data-status-detail></small>
+        </div>
+        <p class="form-error" data-upload-error role="alert" hidden></p>
+        <p class="form-success" data-upload-success role="status" hidden></p>
+    </section>
+
     <div class="draft-editor">
         <section class="panel">
             <h2>@T["Edit release"]</h2>
@@ -67,6 +133,7 @@ else
         <aside class="panel danger-panel">
             <h2>@T["Discard draft"]</h2>
             <p>@T["This removes build {0} for {1} from management lists.", draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
+            <p class="discard-file-summary" data-discard-file-summary>@T["No package is attached to this draft."]</p>
             <details open="@(discardError is not null)">
                 <summary>@T["Review and confirm"]</summary>
                 <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync">

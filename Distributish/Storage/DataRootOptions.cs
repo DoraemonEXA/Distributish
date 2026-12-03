@@ -9,4 +9,8 @@ public sealed class DataRootOptions
     public string LogosPath => Path.Combine(RootPath, "logos");
 
     public string KeysPath => Path.Combine(RootPath, "keys");
+
+    public string UploadsPath => Path.Combine(RootPath, "uploads");
+
+    public string ArtifactsPath => Path.Combine(RootPath, "artifacts");
 }

@@ -1,0 +1,538 @@
+using Microsoft.EntityFrameworkCore;
+
+namespace Distributish.Storage;
+
+public sealed class UploadManagementService(
+    IDbContextFactory<DistributishDbContext> dbFactory,
+    TimeProvider timeProvider,
+    UploadMaintenanceSignal maintenanceSignal,
+    UploadOperationLeases operationLeases)
+{
+    public const long MaxInstallerBytes = 4L * 1024 * 1024 * 1024;
+    public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(24);
+
+    public async Task<UploadSessionView> CreateUploadAsync(
+        Guid releaseId,
+        CreateUploadRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        var uploadId = Guid.NewGuid().ToString("N");
+        return await CreateReservedUploadAsync(
+            uploadId,
+            releaseId,
+            request.FileName,
+            request.Length,
+            request.Sha256,
+            request.Build,
+            cancellationToken);
+    }
+
+    private async Task<UploadSessionView> CreateReservedUploadAsync(
+        string uploadId,
+        Guid releaseId,
+        string fileName,
+        long length,
+        string sha256,
+        long expectedBuild,
+        CancellationToken cancellationToken = default)
+    {
+        uploadId = ValidateUploadId(uploadId);
+        fileName = ValidateFileName(fileName);
+        sha256 = ValidateSha256(sha256);
+        if (length is < 0 or > MaxInstallerBytes)
+        {
+            throw new ManagementValidationException(
+                "Installer length must be between 0 and {0} bytes.",
+                MaxInstallerBytes);
+        }
+
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var release = await db.Releases
+            .SingleOrDefaultAsync(item => item.Id == releaseId && !item.IsDiscarded, cancellationToken)
+            ?? throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        if (release.Build != expectedBuild)
+        {
+            throw new ManagementConflictException(
+                "The release build changed before the upload was created.",
+                currentRevision: release.Revision);
+        }
+
+        if (release.ActiveUploadSessionId is not null)
+        {
+            var active = await db.UploadSessions
+                .SingleOrDefaultAsync(item => item.Id == release.ActiveUploadSessionId, cancellationToken);
+            if (active is not null
+                && UploadStatuses.IsActive(active.Status)
+                && active.ExpiresAtUtcTicks > now.UtcTicks
+                && active.DeclaredLength == length
+                && active.DeclaredSha256 == sha256)
+            {
+                await transaction.CommitAsync(cancellationToken);
+                return await ToViewAsync(db, active, cancellationToken);
+            }
+
+            await using var activeLease = active is null ? null : operationLeases.TryAcquire(active.Id);
+            if (active is not null
+                && activeLease is not null
+                && UploadStatuses.IsActive(active.Status)
+                && active.ExpiresAtUtcTicks <= now.UtcTicks)
+            {
+                active.Status = UploadStatuses.Expired;
+                active.ErrorCode = "expired";
+                active.ErrorMessage = "The upload expired before it became ready.";
+                active.UpdatedAtUtc = now;
+                release.ActiveUploadSessionId = null;
+                release.Revision++;
+                release.UpdatedAtUtc = now;
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            else
+            {
+                throw new ManagementConflictException(
+                    activeLease is null
+                        ? "This release has an upload operation in progress."
+                        : "This release already has an active upload.",
+                    currentRevision: release.Revision);
+            }
+        }
+
+        if (await db.UploadSessions.AnyAsync(item => item.Id == uploadId, cancellationToken))
+        {
+            throw new ManagementConflictException("Upload session '{0}' already exists.", [uploadId]);
+        }
+
+        var session = new UploadSession
+        {
+            Id = uploadId,
+            ReleaseId = release.Id,
+            ReleaseBuild = release.Build,
+            CreatedOrder = (await db.UploadSessions
+                .Where(item => item.ReleaseId == release.Id)
+                .Select(item => (long?)item.CreatedOrder)
+                .MaxAsync(cancellationToken) ?? 0) + 1,
+            FileName = fileName,
+            DeclaredLength = length,
+            DeclaredSha256 = sha256,
+            Status = UploadStatuses.Uploading,
+            ExpiresAtUtcTicks = (now + SessionLifetime).UtcTicks,
+            CreatedAtUtc = now,
+            UpdatedAtUtc = now
+        };
+        db.UploadSessions.Add(session);
+        release.ActiveUploadSessionId = session.Id;
+        release.Revision++;
+        release.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return ToView(session, null);
+    }
+
+    public async Task ValidateUploadCreationAsync(
+        Guid uploadId,
+        Guid releaseId,
+        string fileName,
+        long length,
+        string sha256,
+        CancellationToken cancellationToken = default)
+    {
+        fileName = ValidateFileName(fileName);
+        sha256 = ValidateSha256(sha256);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var session = await db.UploadSessions.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == uploadId.ToString("N"), cancellationToken)
+            ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+        if (session.ReleaseId != releaseId
+            || session.FileName != fileName
+            || session.DeclaredLength != length
+            || session.DeclaredSha256 != sha256
+            || session.ContentCreated
+            || session.Status != UploadStatuses.Uploading
+            || timeProvider.GetUtcNow().UtcTicks >= session.ExpiresAtUtcTicks)
+        {
+            throw new ManagementConflictException("The upload reservation does not match this content creation.");
+        }
+    }
+
+    public async Task MarkContentCreatedAsync(
+        Guid uploadId,
+        CancellationToken cancellationToken = default,
+        bool operationLeaseHeld = false)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var updated = await db.UploadSessions
+            .Where(item => item.Id == uploadId.ToString("N")
+                && item.Status == UploadStatuses.Uploading
+                && !item.ContentCreated
+                && (item.ExpiresAtUtcTicks > now.UtcTicks || operationLeaseHeld))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(item => item.ContentCreated, true)
+                .SetProperty(item => item.UpdatedAtUtc, now),
+                cancellationToken);
+        if (updated == 0)
+        {
+            var session = await db.UploadSessions.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == uploadId.ToString("N"), cancellationToken)
+                ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+            if (!session.ContentCreated)
+            {
+                throw new ManagementConflictException("Upload content could not be created.");
+            }
+        }
+    }
+
+    public async Task<UploadSessionView> GetUploadAsync(
+        string uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        uploadId = ValidateUploadId(uploadId);
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var session = await db.UploadSessions.AsNoTracking()
+            .SingleOrDefaultAsync(item => item.Id == uploadId
+                && db.Releases.Any(release => release.Id == item.ReleaseId && !release.IsDiscarded),
+                cancellationToken)
+            ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+        return await ToViewAsync(db, session, cancellationToken);
+    }
+
+    public Task<UploadSessionView> GetUploadAsync(
+        Guid uploadId,
+        CancellationToken cancellationToken = default) =>
+        GetUploadAsync(uploadId.ToString("N"), cancellationToken);
+
+    public async Task RecordBytesReceivedAsync(
+        string uploadId,
+        long offset,
+        CancellationToken cancellationToken = default,
+        bool operationLeaseHeld = false)
+    {
+        uploadId = ValidateUploadId(uploadId);
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var session = await db.UploadSessions
+            .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken)
+            ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+        if (session.Status != UploadStatuses.Uploading
+            || (now.UtcTicks >= session.ExpiresAtUtcTicks && !operationLeaseHeld))
+        {
+            throw new ManagementConflictException("Upload session '{0}' is not writable.", [uploadId]);
+        }
+        if (offset < session.Offset || offset > session.DeclaredLength)
+        {
+            throw new ManagementConflictException("Upload offset is outside the accepted range.");
+        }
+        if (offset == session.Offset)
+        {
+            return;
+        }
+        session.Offset = offset;
+        session.ExpiresAtUtcTicks = (now + SessionLifetime).UtcTicks;
+        session.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+    }
+
+    public Task RecordBytesReceivedAsync(
+        Guid uploadId,
+        long offset,
+        CancellationToken cancellationToken = default,
+        bool operationLeaseHeld = false) =>
+        RecordBytesReceivedAsync(uploadId.ToString("N"), offset, cancellationToken, operationLeaseHeld);
+
+    public async Task MarkUploadCompleteAsync(
+        string uploadId,
+        CancellationToken cancellationToken = default,
+        bool operationLeaseHeld = false)
+    {
+        uploadId = ValidateUploadId(uploadId);
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var session = await db.UploadSessions
+            .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken)
+            ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+        if (session.Status is UploadStatuses.Verifying or UploadStatuses.WaitingRetry or UploadStatuses.Ready)
+        {
+            return;
+        }
+        if (session.Status != UploadStatuses.Uploading
+            || (now.UtcTicks >= session.ExpiresAtUtcTicks && !operationLeaseHeld))
+        {
+            throw new ManagementConflictException("Upload session '{0}' cannot be completed.", [uploadId]);
+        }
+        session.Offset = session.DeclaredLength;
+        session.Status = UploadStatuses.Verifying;
+        session.ErrorCode = null;
+        session.ErrorMessage = null;
+        session.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+        maintenanceSignal.Pulse();
+    }
+
+    public Task MarkUploadCompleteAsync(
+        Guid uploadId,
+        CancellationToken cancellationToken = default,
+        bool operationLeaseHeld = false) =>
+        MarkUploadCompleteAsync(uploadId.ToString("N"), cancellationToken, operationLeaseHeld);
+
+    public async Task CancelUploadAsync(
+        string uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        uploadId = ValidateUploadId(uploadId);
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var session = await db.UploadSessions
+            .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken)
+            ?? throw new ManagementNotFoundException("Upload session '{0}' was not found.", uploadId);
+        if (session.Status == UploadStatuses.Ready)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        if (session.Status is UploadStatuses.Cancelled or UploadStatuses.Expired or UploadStatuses.Failed)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        session.Status = UploadStatuses.Cancelled;
+        session.ErrorCode = "cancelled";
+        session.ErrorMessage = "The upload was cancelled.";
+        session.UpdatedAtUtc = now;
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.ActiveUploadSessionId == session.Id)
+        {
+            release.ActiveUploadSessionId = null;
+            release.Revision++;
+            release.UpdatedAtUtc = now;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        maintenanceSignal.Pulse();
+    }
+
+    public Task CancelUploadAsync(
+        Guid uploadId,
+        CancellationToken cancellationToken = default) =>
+        CancelUploadAsync(uploadId.ToString("N"), cancellationToken);
+
+    public async Task<DraftView> RemoveCurrentArtifactAsync(
+        Guid releaseId,
+        long expectedRevision,
+        CancellationToken cancellationToken = default)
+    {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var release = await db.Releases.SingleOrDefaultAsync(
+            item => item.Id == releaseId && !item.IsDiscarded,
+            cancellationToken)
+            ?? throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        if (release.Revision != expectedRevision)
+        {
+            throw new ManagementConflictException(
+                "The release changed after revision {0}.",
+                [expectedRevision],
+                currentRevision: release.Revision);
+        }
+        if (release.ActiveUploadSessionId is not null)
+        {
+            throw new ManagementConflictException(
+                "Cancel the active upload before removing the current installer.",
+                currentRevision: release.Revision);
+        }
+        if (release.CurrentArtifactId is not null)
+        {
+            release.CurrentArtifactId = null;
+            release.Revision++;
+            release.UpdatedAtUtc = now;
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateConcurrencyException)
+            {
+                db.ChangeTracker.Clear();
+                await ThrowDraftUpdateFailureAsync(db, releaseId, expectedRevision, cancellationToken);
+                throw;
+            }
+            maintenanceSignal.Pulse();
+        }
+        return await BuildDraftViewAsync(db, release, cancellationToken);
+    }
+
+    public void RequestMaintenance() => maintenanceSignal.Pulse();
+
+    internal static string ValidateUploadId(string value)
+    {
+        if (string.IsNullOrWhiteSpace(value)
+            || value.Length > 64
+            || value.Any(character => !char.IsAsciiLetterOrDigit(character) && character is not '-' and not '_'))
+        {
+            throw new ManagementValidationException("Upload ID is invalid.");
+        }
+        return value;
+    }
+
+    public Task ExpireUploadIfNeededAsync(
+        Guid uploadId,
+        CancellationToken cancellationToken = default) =>
+        ExpireUploadIfNeededAsync(uploadId.ToString("N"), cancellationToken);
+
+    public async Task ExpireUploadIfNeededAsync(
+        string uploadId,
+        CancellationToken cancellationToken = default)
+    {
+        await using var operationLease = operationLeases.TryAcquire(uploadId);
+        if (operationLease is null)
+        {
+            return;
+        }
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var session = await db.UploadSessions
+            .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
+        if (session is null || !UploadStatuses.IsActive(session.Status) || session.ExpiresAtUtcTicks > now.UtcTicks)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return;
+        }
+        session.Status = UploadStatuses.Expired;
+        session.ErrorCode = "expired";
+        session.ErrorMessage = "The upload expired before it became ready.";
+        session.UpdatedAtUtc = now;
+        var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
+        if (release.ActiveUploadSessionId == session.Id)
+        {
+            release.ActiveUploadSessionId = null;
+            release.Revision++;
+            release.UpdatedAtUtc = now;
+        }
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+    }
+
+    private static string ValidateFileName(string value)
+    {
+        value = value?.Trim() ?? string.Empty;
+        if (value.Length is < 1 or > 255 || value != Path.GetFileName(value))
+        {
+            throw new ManagementValidationException("File name must contain 1-255 safe characters.");
+        }
+        return value;
+    }
+
+    private static string ValidateSha256(string value)
+    {
+        value = value?.Trim().ToUpperInvariant() ?? string.Empty;
+        if (value.Length != 64 || value.Any(character => !Uri.IsHexDigit(character)))
+        {
+            throw new ManagementValidationException("SHA-256 must contain 64 hexadecimal characters.");
+        }
+        return value;
+    }
+
+    internal static async Task<UploadSessionView> ToViewAsync(
+        DistributishDbContext db,
+        UploadSession session,
+        CancellationToken cancellationToken)
+    {
+        ArtifactView? artifact = null;
+        if (session.ArtifactId is { } artifactId)
+        {
+            var entity = await db.Artifacts.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == artifactId, cancellationToken);
+            if (entity is not null)
+            {
+                artifact = ToView(entity);
+            }
+        }
+        return ToView(session, artifact);
+    }
+
+    internal static UploadSessionView ToView(UploadSession session, ArtifactView? artifact) => new(
+        session.Id,
+        session.ReleaseId,
+        session.FileName,
+        session.DeclaredLength,
+        session.DeclaredSha256,
+        session.Offset,
+        session.Status,
+        new DateTimeOffset(session.ExpiresAtUtcTicks, TimeSpan.Zero),
+        session.ErrorCode,
+        session.ErrorMessage,
+        artifact,
+        session.ContentCreated ? $"/api/v1/manage/upload-content/{session.Id}" : null);
+
+    internal static ArtifactView ToView(ReleaseArtifact artifact) => new(
+        artifact.Id,
+        artifact.FileName,
+        artifact.Length,
+        artifact.Sha256);
+
+    private static async Task ThrowDraftUpdateFailureAsync(
+        DistributishDbContext db,
+        Guid releaseId,
+        long expectedRevision,
+        CancellationToken cancellationToken)
+    {
+        var currentRevision = await db.Releases.AsNoTracking()
+            .Where(item => item.Id == releaseId && !item.IsDiscarded)
+            .Select(item => (long?)item.Revision)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (currentRevision is null)
+        {
+            throw new ManagementNotFoundException("Release '{0}' was not found.", releaseId);
+        }
+        throw new ManagementConflictException(
+            "The release changed after revision {0}.",
+            [expectedRevision],
+            currentRevision: currentRevision);
+    }
+
+    internal static async Task<DraftView> BuildDraftViewAsync(
+        DistributishDbContext db,
+        ReleaseDraft release,
+        CancellationToken cancellationToken)
+    {
+        ArtifactView? artifact = null;
+        if (release.CurrentArtifactId is { } artifactId)
+        {
+            var entity = await db.Artifacts.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == artifactId, cancellationToken);
+            artifact = entity is null ? null : ToView(entity);
+        }
+        UploadSessionView? upload = null;
+        if (release.ActiveUploadSessionId is { } uploadId)
+        {
+            var entity = await db.UploadSessions.AsNoTracking()
+                .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
+            if (entity is not null && UploadStatuses.IsActive(entity.Status))
+            {
+                upload = await ToViewAsync(db, entity, cancellationToken);
+            }
+        }
+        var latestEntity = await db.UploadSessions.AsNoTracking()
+            .Where(item => item.ReleaseId == release.Id)
+            .OrderByDescending(item => item.CreatedOrder)
+            .FirstOrDefaultAsync(cancellationToken);
+        var latestUpload = latestEntity is null
+            ? null
+            : await ToViewAsync(db, latestEntity, cancellationToken);
+        return new DraftView(
+            release.Id,
+            release.AppId,
+            release.ChannelId,
+            release.Platform,
+            release.Architecture,
+            release.DisplayVersion,
+            release.Build,
+            release.ReleaseNotes,
+            release.Revision,
+            artifact,
+            upload,
+            latestUpload);
+    }
+}
+

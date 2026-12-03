@@ -16,6 +16,11 @@ public sealed record UpdateDraftRequest(
     long Build,
     string? ReleaseNotes,
     long ExpectedRevision);
+public sealed record CreateUploadRequest(
+    string FileName,
+    long Length,
+    string Sha256,
+    long Build);
 
 public sealed record AppView(
     string Id,
@@ -32,7 +37,28 @@ public sealed record DraftView(
     string DisplayVersion,
     long Build,
     string ReleaseNotes,
-    long Revision);
+    long Revision,
+    ArtifactView? CurrentArtifact = null,
+    UploadSessionView? ActiveUpload = null,
+    UploadSessionView? LastUpload = null);
+public sealed record ArtifactView(
+    Guid Id,
+    string FileName,
+    long Length,
+    string Sha256);
+public sealed record UploadSessionView(
+    string Id,
+    Guid ReleaseId,
+    string FileName,
+    long DeclaredLength,
+    string DeclaredSha256,
+    long Offset,
+    string Status,
+    DateTimeOffset ExpiresAtUtc,
+    string? ErrorCode,
+    string? ErrorMessage,
+    ArtifactView? Artifact,
+    string? ResourceUrl);
 public sealed record LogoContent(byte[] Bytes, string ContentType, string ETag);
 
 public class ManagementException : Exception

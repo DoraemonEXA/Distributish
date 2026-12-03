@@ -142,6 +142,31 @@
     <data name="Build is required." xml:space="preserve"><value>必须填写构建号。</value></data>
     <data name="{0} Existing release: {1}" xml:space="preserve"><value>{0} 已有发布版本：{1}</value></data>
     <data name="Draft" xml:space="preserve"><value>草稿</value></data>
+    <data name="Full installer" xml:space="preserve"><value>完整安装包</value></data>
+    <data name="Upload one package for this target. Interrupted uploads can be resumed for 24 hours." xml:space="preserve"><value>为此发布目标上传一个安装包。中断的上传可在 24 小时内继续。</value></data>
+    <data name="Maximum 4 GiB" xml:space="preserve"><value>最大 4 GiB</value></data>
+    <data name="Current package" xml:space="preserve"><value>当前安装包</value></data>
+    <data name="No package is attached to this draft." xml:space="preserve"><value>此草稿尚未关联安装包。</value></data>
+    <data name="Remove package" xml:space="preserve"><value>移除安装包</value></data>
+    <data name="Select package" xml:space="preserve"><value>选择安装包</value></data>
+    <data name="Cancel upload" xml:space="preserve"><value>取消上传</value></data>
+    <data name="Calculating SHA-256… {0}%" xml:space="preserve"><value>正在计算 SHA-256… {0}%</value></data>
+    <data name="Uploading… {0}%" xml:space="preserve"><value>正在上传… {0}%</value></data>
+    <data name="Upload complete. Verifying on the server…" xml:space="preserve"><value>文件已传完，服务器正在校验…</value></data>
+    <data name="The server is retrying finalization. Your file does not need to be uploaded again." xml:space="preserve"><value>服务器正在重试完成处理，无需重新上传文件。</value></data>
+    <data name="Package ready." xml:space="preserve"><value>安装包已就绪。</value></data>
+    <data name="The package could not be verified. Select the source file and try again." xml:space="preserve"><value>无法验证安装包。请选择源文件后重试。</value></data>
+    <data name="Upload cancelled." xml:space="preserve"><value>上传已取消。</value></data>
+    <data name="This upload expired. Select the file to start again." xml:space="preserve"><value>此上传已过期。请选择文件重新开始。</value></data>
+    <data name="Packages must not exceed 4 GiB." xml:space="preserve"><value>安装包不能超过 4 GiB。</value></data>
+    <data name="The upload request failed. Check the connection and try again." xml:space="preserve"><value>上传请求失败。请检查连接后重试。</value></data>
+    <data name="The upload controls could not be loaded. Reload the page and try again." xml:space="preserve"><value>无法加载上传控件。请重新加载页面后重试。</value></data>
+    <data name="This file does not match the active upload. Select the original file or cancel it first." xml:space="preserve"><value>此文件与当前上传不匹配。请选择原文件，或先取消当前上传。</value></data>
+    <data name="Cancel this upload? The received bytes will be discarded." xml:space="preserve"><value>要取消此次上传吗？已接收的字节将被丢弃。</value></data>
+    <data name="Remove the current package from this draft?" xml:space="preserve"><value>要从此草稿移除当前安装包吗？</value></data>
+    <data name="Upload progress" xml:space="preserve"><value>上传进度</value></data>
+    <data name="Expires {0}" xml:space="preserve"><value>到期时间：{0}</value></data>
+    <data name="{0} of {1}" xml:space="preserve"><value>{0} / {1}</value></data>
     <data name="Draft not found" xml:space="preserve"><value>找不到草稿</value></data>
     <data name="This draft does not exist or has been discarded." xml:space="preserve"><value>此草稿不存在或已被丢弃。</value></data>
     <data name="Loading draft…" xml:space="preserve"><value>正在加载草稿…</value></data>

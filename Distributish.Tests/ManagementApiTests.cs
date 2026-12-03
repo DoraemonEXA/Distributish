@@ -114,6 +114,11 @@ public sealed class ManagementApiTests : IDisposable
         var spec = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         Assert.StartsWith("3.1", spec.GetProperty("openapi").GetString());
         Assert.True(spec.GetProperty("paths").TryGetProperty($"{Api}/drafts/{{id}}", out _));
+        var paths = spec.GetProperty("paths");
+        Assert.True(paths.GetProperty($"{Api}/upload-content").TryGetProperty("post", out _));
+        var resource = paths.GetProperty($"{Api}/upload-content/{{sessionId}}");
+        Assert.True(resource.TryGetProperty("head", out _));
+        Assert.True(resource.GetProperty("patch").GetProperty("responses").TryGetProperty("409", out _));
         var schemes = spec.GetProperty("components").GetProperty("securitySchemes");
         Assert.Equal("bearer", schemes.GetProperty("CiBearer").GetProperty("scheme").GetString());
         Assert.Equal("cookie", schemes.GetProperty("AdminCookie").GetProperty("in").GetString());

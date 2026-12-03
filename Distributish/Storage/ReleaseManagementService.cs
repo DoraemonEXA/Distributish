@@ -7,7 +7,8 @@ namespace Distributish.Storage;
 public sealed partial class ReleaseManagementService(
     IDbContextFactory<DistributishDbContext> dbFactory,
     LogoService logoService,
-    TimeProvider timeProvider)
+    TimeProvider timeProvider,
+    UploadManagementService uploadManagement)
 {
     public async Task<IReadOnlyList<AppView>> ListAppsAsync(CancellationToken cancellationToken = default)
     {
@@ -176,7 +177,27 @@ public sealed partial class ReleaseManagementService(
         var drafts = await db.Releases.AsNoTracking()
             .Where(release => release.AppId == appId && !release.IsDiscarded)
             .ToListAsync(cancellationToken);
-        return drafts.OrderByDescending(release => release.UpdatedAtUtc).Select(ToView).ToArray();
+        var activeIds = drafts
+            .Select(item => item.ActiveUploadSessionId)
+            .Where(id => id is not null)
+            .Distinct()
+            .ToArray();
+        foreach (var activeId in activeIds)
+        {
+            await uploadManagement.ExpireUploadIfNeededAsync(activeId!, cancellationToken);
+        }
+        if (activeIds.Length > 0)
+        {
+            drafts = await db.Releases.AsNoTracking()
+                .Where(release => release.AppId == appId && !release.IsDiscarded)
+                .ToListAsync(cancellationToken);
+        }
+        var result = new List<DraftView>(drafts.Count);
+        foreach (var draft in drafts.OrderByDescending(release => release.UpdatedAtUtc))
+        {
+            result.Add(await UploadManagementService.BuildDraftViewAsync(db, draft, cancellationToken));
+        }
+        return result;
     }
 
     public async Task<DraftView> GetDraftAsync(Guid id, CancellationToken cancellationToken = default)
@@ -185,7 +206,14 @@ public sealed partial class ReleaseManagementService(
         var draft = await db.Releases.AsNoTracking()
             .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
-        return ToView(draft);
+        if (draft.ActiveUploadSessionId is { } activeId)
+        {
+            await uploadManagement.ExpireUploadIfNeededAsync(activeId, cancellationToken);
+            draft = await db.Releases.AsNoTracking()
+                .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
+                ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
+        }
+        return await UploadManagementService.BuildDraftViewAsync(db, draft, cancellationToken);
     }
 
     public async Task<DraftView> CreateDraftAsync(
@@ -259,6 +287,23 @@ public sealed partial class ReleaseManagementService(
         ValidateBuild(request.Build);
         var notes = ValidateNotes(request.ReleaseNotes);
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var current = await db.Releases.AsNoTracking()
+            .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
+            ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
+        if (current.Revision != request.ExpectedRevision)
+        {
+            throw new ManagementConflictException(
+                "The release changed after revision {0}.",
+                [request.ExpectedRevision],
+                currentRevision: current.Revision);
+        }
+        if (current.Build != request.Build
+            && (current.ActiveUploadSessionId is not null || current.CurrentArtifactId is not null))
+        {
+            throw new ManagementConflictException(
+                "Remove the current installer and cancel the active upload before changing build.",
+                currentRevision: current.Revision);
+        }
         try
         {
             var updated = await db.Releases
@@ -294,19 +339,34 @@ public sealed partial class ReleaseManagementService(
         CancellationToken cancellationToken = default)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var discarded = await db.Releases
-            .Where(release => release.Id == id
-                && !release.IsDiscarded
-                && release.Revision == expectedRevision)
-            .ExecuteUpdateAsync(setters => setters
-                .SetProperty(release => release.IsDiscarded, true)
-                .SetProperty(release => release.Revision, release => release.Revision + 1)
-                .SetProperty(release => release.UpdatedAtUtc, timeProvider.GetUtcNow()),
-                cancellationToken);
-        if (discarded == 0)
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        var release = await db.Releases
+            .SingleOrDefaultAsync(item => item.Id == id && !item.IsDiscarded, cancellationToken);
+        if (release is null || release.Revision != expectedRevision)
         {
             await ThrowDraftUpdateFailureAsync(db, id, expectedRevision, cancellationToken);
         }
+        var now = timeProvider.GetUtcNow();
+        if (release!.ActiveUploadSessionId is { } uploadId)
+        {
+            var upload = await db.UploadSessions
+                .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
+            if (upload is not null && UploadStatuses.IsActive(upload.Status))
+            {
+                upload.Status = UploadStatuses.Cancelled;
+                upload.ErrorCode = "draftDiscarded";
+                upload.ErrorMessage = "The release draft was discarded.";
+                upload.UpdatedAtUtc = now;
+            }
+        }
+        release.IsDiscarded = true;
+        release.ActiveUploadSessionId = null;
+        release.CurrentArtifactId = null;
+        release.Revision++;
+        release.UpdatedAtUtc = now;
+        await db.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        uploadManagement.RequestMaintenance();
     }
 
     public async Task<LogoContent> GetLogoAsync(string appId, CancellationToken cancellationToken = default)
