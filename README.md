@@ -2,7 +2,7 @@
 
 Distributish 用于自托管游戏和应用的发布。发布者上传安装包、资源包和补丁，用户在应用商店页面查看 Logo、版本、更新日志并下载，客户端也可以通过 HTTP 查询适用的更新。
 
-**当前里程碑为 M3.1。** 管理员和 CI 可以发布已就绪的完整安装包。用户在双语商店按渠道、平台和架构选包。每个应用的每个渠道保留最近 5 次发布，保留期内的下载地址始终指向相同字节；更早的版本和安装包会自动清理。单个安装包最大 4 GiB，未完成上传从最近一次写入起保留 24 小时。[MVP 开发清单](MVP.md)
+**当前里程碑为 M4。** 管理员和 CI 可以发布安装包，也可以上传资源和补丁，再选择一个或多个兼容的安装包发布。用户从双语商店下载安装包，客户端通过签名清单更新。每个应用的每个渠道分别保留最近 5 次安装包发布和 5 次资源发布。单份文件最大 4 GiB，未完成上传从最近一次写入起保留 24 小时。[MVP 开发清单](MVP.md)
 
 ## 本地运行
 
@@ -66,6 +66,14 @@ $result = Invoke-RestMethod "$api/uploads/$($session.id)" -Headers $headers
 
 ### 发布与下载完整安装包
 
+首次发布前配置签名私钥。如果部署已有签名密钥，请沿用原文件。新部署可以用以下 PowerShell 和 OpenSSL 命令在已限制访问权限的目录内生成密钥。服务进程须能读取私钥，客户端随安装包预置对应的公钥。
+
+```powershell
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out release-private.pem
+openssl pkey -in release-private.pem -pubout -out release-public.pem
+$env:Distributish__SigningKeyPath = (Resolve-Path ./release-private.pem).Path
+```
+
 管理员可在草稿页核对版本、更新日志、文件名、长度和 SHA-256 后确认发布。CI 应读取已就绪草稿，核对当前包，提交所审核的修订号。下例沿用上文的 `$api`、`$headers`、`$draft` 和源文件摘要 `$sha`。
 
 ```powershell
@@ -79,7 +87,25 @@ curl.exe -f -C - -o setup.bin $url
 
 成功返回 `200`，其中 `releaseUrl` 可分享给用户，`downloadUrl` 支持匿名 GET、HEAD 和 Range。响应丢失后可用同一 Release ID 和原请求体重试。首次发布时，草稿修订过期、有活动上传或缺少就绪包都会返回 `409`。同一应用、渠道、平台和架构的安装包 build 必须严格递增，清理旧版本也不会重置已发布的最高 build；过低时响应包含 `highestPublishedBuild`。
 
-商店首页位于 `/`，应用详情位于 `/apps/{appId}`。只有已发布版本的应用才会出现在商店，只有 `beta` 的应用会标明该渠道。每个应用和渠道合计显示最近 5 次发布，不区分平台和架构，草稿不占名额。第 6 个版本首次发布成功时，最早的版本页和下载立即返回 `404`；服务在启动时及之后每 5 分钟清理其数据库记录和文件。应用名称与 Logo 取当前值。[M3 发布与下载方案](docs/m3-publishing.md)
+商店首页位于 `/`，应用详情位于 `/apps/{appId}`。只有已发布版本的应用才会出现在商店，只有 `beta` 的应用会标明该渠道。每个应用和渠道合计显示最近 5 次安装包发布，跨平台和架构计数。第 6 个版本首次发布成功时，最早的版本页和下载立即返回 `404`；服务在启动时及之后每 5 分钟清理其数据库记录和文件。应用名称与 Logo 取当前值。[M3 发布与下载方案](docs/m3-publishing.md)
+
+### 发布资源与客户端查询
+
+在应用管理页创建资源草稿，填写渠道、平台、架构、运行时和正整数资源版本。先上传完整资源包，再按需上传构建工具生成的补丁。每个补丁登记起始资源版本、源文件 SHA-256 和格式。在兼容安装包下拉框至少勾选一项并保存。发布时会重新校验所有选项和版本，若某项已退出保留期或版本冲突，草稿与文件可继续使用。
+
+CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/manage`。以下示例使用资源版本 36、运行时 R。
+
+| 操作 | 请求 |
+| --- | --- |
+| 创建资源草稿 | `POST /resource-drafts`，请求体为 `{"appId":"demo","channelId":"stable","platform":"windows","architecture":"x64","runtimeVersion":"R","resourceVersion":36}` |
+| 上传完整资源包 | `POST /drafts/{id}/uploads`，传入 `resourceVersion`、`fileName`、`length` 和 `sha256`，按上文 tus 流程上传 |
+| 上传 35→36 补丁 | 在同一上传入口传入补丁文件自己的长度和摘要，另带 `"patch":{"sourceVersion":35,"sourceSha256":"<资源 35 的 SHA-256>","format":"vcdiff"}` |
+| 保存兼容关系 | `GET /drafts/{id}/installers` 获取候选安装包。`PUT /drafts/{id}/installers` 提交 `expectedRevision` 和 `installerIds` 数组 |
+| 发布 | 核对 `GET /drafts/{id}` 中的完整包、补丁与兼容集合，在 `POST /drafts/{id}/publish` 提交审核过的 `expectedRevision` |
+
+客户端可以匿名请求 `/api/v1/apps/demo/updates?channel=stable&platform=windows&architecture=x64&build=121&runtime_version=R&resource_version=35`。如有较新的安装包，先返回安装包更新。客户端安装后，用实际状态再次查询。发现资源更新时，使用预置公钥校验清单原始字节的 ECDSA P-256/SHA-256 分离签名（64 字节 P1363），核对目标与兼容 build 后，选取适用的最小直达补丁。源文件不同、格式不支持或补丁应用失败时，下载同一清单中的完整包。校验目标长度与 SHA-256 后再替换本地文件。[M4 更新协议](docs/m4-updates.md) · [独立验签与更新客户端](Distributish.Tests/client/verify_update.py)
+
+升级已有数据目录时，服务启动后为保留的安装包补签。签名文件持久保存后，安装包才进入更新查询。临时缺少私钥时，已有签名、商店和下载继续可用，新的发布返回 `409`，恢复原私钥后可重试。
 
 ## MVP 架构
 
@@ -95,9 +121,9 @@ curl.exe -f -C - -o setup.bin $url
 
 ## 一次发布的生命周期
 
-1. 创建应用时自动创建 `stable` 渠道。应用可以上传一个供所有渠道、发布和发布目标共用的 PNG Logo；未上传时，服务以不可变的应用 ID 在本地确定性生成图案。管理员或 CI 在选定渠道中为一个平台和架构创建 Release 草稿，填写展示版本和整数 `build`，更新日志可以稍后补写。不同目标可以独立发布。安装包通过 `build` 比较新旧；M4 的资源更新另用 `resource_version` 区分同一构建的资源版本，用 `runtime_version` 标明资源兼容范围。[发布术语](GLOSSARY.md)
+1. 创建应用时自动创建 `stable` 渠道。应用可以上传一个供所有渠道、发布和发布目标共用的 PNG Logo；未上传时，服务以不可变的应用 ID 在本地确定性生成图案。管理员或 CI 在选定渠道中为一个平台和架构创建安装包草稿，填写展示版本和整数 `build`，更新日志可以稍后补写。不同目标可以独立发布。发布者可以创建独立的资源草稿，上传资源后选择至少一项兼容的安装包发布。客户端对自己的安装包精确匹配 `runtime_version`，按 `resource_version` 比较资源新旧。[发布术语](GLOSSARY.md) · [M4 开发方案](docs/m4-updates.md)
 2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。上传完成后，服务端计算哈希、核对长度并将文件移入最终目录。原始文件名仅用于展示和下载。Artifact 描述文件用途、平台和架构，Patch 记录两个确定版本之间的关系。
-3. 发布时检查所需完整包就绪，再一次性公开版本和文件。保留期内的 URL 始终指向相同字节；每个应用和渠道超过 5 次发布时，最早的发布及其文件进入自动清理。下载页展示完整包，更新接口按渠道、平台及架构选择版本。
+3. 发布时检查所需完整包就绪，再一次性公开版本和文件。保留期内的 URL 始终指向相同字节。每个应用和渠道分别保留最近 5 次安装包发布和 5 次资源发布。下载页展示完整包，更新接口按渠道、平台及架构选择版本。
 4. 更新接口返回目标版本的 Manifest 和签名链接。客户端用预置公钥对清单原始字节验签，核对目标和版本，再按清单中的 SHA-256 校验文件。补丁不适用或应用失败时，从同一份清单取完整包。发布端选用 .NET 自带的 ECDSA P-256，客户端按约定的签名编码验签。[.NET 签名编码](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dsasignatureformat?view=net-10.0)
 
 ## 单机部署
@@ -106,7 +132,7 @@ curl.exe -f -C - -o setup.bin $url
 
 从 M1 起，通过 `Distributish__DataRoot` 指定独立数据目录的绝对路径，例如 `D:\DistributishData`。开发环境未配置时，默认使用当前用户本地应用数据目录下的 `Distributish/dev`。首次启动时服务创建 SQLite 数据库，并在启动时自动应用待执行的迁移。配置的目录不可用时，启动失败，错误消息中给出该路径。
 
-把数据目录放在程序发布目录与 `wwwroot` 之外，用于存放 SQLite、上传的 Logo、上传会话、最终文件和 Cookie 保护密钥。升级时复用这个目录。备份时停进程并复制整个数据目录。使用配对命令生成的管理员密钥也在目录内，请限制备份的读取权限。通过环境变量提供的管理员密钥、CI 发布凭据与签名私钥需另行安全备份。恢复后用仍在保留期内的下载 URL 和 SHA-256 验证文件。
+把数据目录放在程序发布目录与 `wwwroot` 之外，用于存放 SQLite、上传的 Logo、上传会话、最终文件和 Cookie 保护密钥。升级时复用这个目录。备份时停进程并复制整个数据目录。使用配对命令生成的管理员密钥也在目录内，请限制备份的读取权限。通过环境变量提供的管理员密钥和 CI 发布凭据需另行安全备份。签名配置 `Distributish__SigningKeyPath` 指向受保护的 P-256 PKCS#8 PEM 私钥文件，备份须包含该文件，恢复时使用同一私钥。恢复后用仍在保留期内的下载 URL 和 SHA-256 验证文件。
 
 M1 更换应用 Logo 时保留旧 PNG，已开始读取旧文件的请求可以完成。备份目录会包含这些历史图片。
 

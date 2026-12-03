@@ -31,6 +31,9 @@ public sealed class ReleaseDraft
     public required string Architecture { get; set; }
     public required string DisplayVersion { get; set; }
     public long Build { get; set; }
+    public long? ResourceVersion { get; set; }
+    public string? RuntimeVersion { get; set; }
+    public Guid? ManifestKey { get; set; }
     public string ReleaseNotes { get; set; } = string.Empty;
     public long Revision { get; set; } = 1;
     public bool IsDiscarded { get; set; }
@@ -68,6 +71,9 @@ public sealed class ReleaseArtifact
 
 public sealed class UploadSession
 {
+    public long? PatchSourceVersion { get; set; }
+    public string? PatchSourceSha256 { get; set; }
+    public string? PatchFormat { get; set; }
     public required string Id { get; set; }
     public Guid ReleaseId { get; set; }
     public long ReleaseBuild { get; set; }
@@ -86,6 +92,29 @@ public sealed class UploadSession
     public int RetryCount { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed class CompatibleInstaller
+{
+    public Guid ResourceReleaseId { get; set; }
+    public Guid InstallerReleaseId { get; set; }
+    public long Build { get; set; }
+}
+
+public sealed class ResourceWatermark
+{
+    public Guid InstallerReleaseId { get; set; }
+    public required string RuntimeVersion { get; set; }
+    public long HighestVersion { get; set; }
+}
+
+public sealed class ResourcePatch
+{
+    public Guid ReleaseId { get; set; }
+    public long SourceVersion { get; set; }
+    public required string SourceSha256 { get; set; }
+    public required string Format { get; set; }
+    public Guid ArtifactId { get; set; }
 }
 
 public sealed class UsedTotpCode

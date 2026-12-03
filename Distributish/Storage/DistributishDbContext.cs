@@ -10,11 +10,14 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<PublishedInstallerTarget> PublishedInstallerTargets => Set<PublishedInstallerTarget>();
     public DbSet<ReleaseArtifact> Artifacts => Set<ReleaseArtifact>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
+    public DbSet<CompatibleInstaller> CompatibleInstallers => Set<CompatibleInstaller>();
+    public DbSet<ResourceWatermark> ResourceWatermarks => Set<ResourceWatermark>();
+    public DbSet<ResourcePatch> ResourcePatches => Set<ResourcePatch>();
     public DbSet<UsedTotpCode> UsedTotpCodes => Set<UsedTotpCode>();
     public DbSet<TotpCredentialState> TotpCredentialStates => Set<TotpCredentialState>();
 
     internal IQueryable<ReleaseDraft> InstallerReleasesForTarget(ReleaseDraft target) =>
-        Releases.AsNoTracking().Where(item => !item.IsDiscarded
+        Releases.AsNoTracking().Where(item => !item.IsDiscarded && item.ResourceVersion == null
             && item.AppId == target.AppId && item.ChannelId == target.ChannelId
             && item.Platform == target.Platform && item.Architecture == target.Architecture);
 
@@ -76,7 +79,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
                 release.Build
             })
                 .IsUnique()
-                .HasFilter("\"IsDiscarded\" = 0");
+                .HasFilter("\"IsDiscarded\" = 0 AND \"ResourceVersion\" IS NULL");
             entity.HasOne(release => release.App)
                 .WithMany(app => app.Releases)
                 .HasForeignKey(release => release.AppId)
@@ -87,6 +90,19 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<CompatibleInstaller>(entity =>
+        {
+            // The installer snapshot outlives retention of the installer itself.
+            entity.HasKey(item => new { item.ResourceReleaseId, item.InstallerReleaseId });
+            entity.HasOne<ReleaseDraft>().WithMany().HasForeignKey(item => item.ResourceReleaseId);
+        });
+        modelBuilder.Entity<ResourceWatermark>().HasKey(item => new { item.InstallerReleaseId, item.RuntimeVersion });
+        modelBuilder.Entity<ResourcePatch>(entity =>
+        {
+            entity.HasKey(item => new { item.ReleaseId, item.SourceVersion, item.SourceSha256, item.Format });
+            entity.HasIndex(item => item.ArtifactId).IsUnique();
+            entity.HasOne<ReleaseDraft>().WithMany().HasForeignKey(item => item.ReleaseId);
+        });
         modelBuilder.Entity<PublishedInstallerTarget>(entity =>
         {
             entity.HasKey(target => new { target.AppId, target.ChannelId, target.Platform, target.Architecture });

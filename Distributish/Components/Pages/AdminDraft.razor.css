@@ -1,0 +1,27 @@
+.resource-selection {
+    margin-block: 1rem;
+    overflow-wrap: anywhere;
+}
+
+.resource-selection details {
+    margin-block: 1rem;
+    padding: .75rem 1rem;
+    border: 1px solid var(--line);
+    border-radius: .65rem;
+}
+
+.resource-selection summary { cursor: pointer; }
+.installer-choice {
+    display: flex;
+    align-items: center;
+    gap: .6rem;
+    padding-block: .4rem;
+}
+.installer-choice input { width: auto; }
+.resource-selection .artifact-card { margin-block-start: 1rem; }
+.upload-workflow { flex-wrap: wrap; }
+[data-patch-fields] {
+    display: grid;
+    gap: .35rem;
+    max-width: 100%;
+}

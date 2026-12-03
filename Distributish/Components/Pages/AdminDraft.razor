@@ -27,7 +27,7 @@ else
         <img class="app-logo-large" src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
         <div>
             <h1>@draft.DisplayVersion</h1>
-            <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · @T["build {0}", draft.Build]</p>
+            <p><span class="target-badge">@draft.Platform / @draft.Architecture</span> @draft.ChannelId · @(IsResource ? T["Resource {0}", draft.ResourceVersion!] : T["build {0}", draft.Build]) @draft.RuntimeVersion</p>
         </div>
         <span class="status-badge">@T["Draft"]</span>
     </header>
@@ -36,6 +36,9 @@ else
              id="package-upload"
              data-draft-id="@DraftId"
              data-build="@draft.Build"
+             data-resource-version="@draft.ResourceVersion"
+             data-review-revision="@draft.Revision"
+             data-active-source="@draft.ActiveUpload?.Patch?.SourceVersion"
              data-draft-api="@($"/api/v1/manage/drafts/{DraftId}")"
              data-create-api="@($"/api/v1/manage/drafts/{DraftId}/uploads")"
              data-upload-api="/api/v1/manage/uploads"
@@ -44,46 +47,57 @@ else
              data-copy-uploading="@T["Uploading… {0}%"]"
              data-copy-verifying="@T["Upload complete. Verifying on the server…"]"
              data-copy-waiting-retry="@T["The server is retrying finalization. Your file does not need to be uploaded again."]"
-             data-copy-ready="@T["Package ready."]"
-             data-copy-failed="@T["The package could not be verified. Select the source file and try again."]"
+             data-copy-ready="@T[IsResource ? "Resource file ready." : "Package ready."]"
+             data-copy-failed="@T[IsResource ? "The resource file could not be verified. Select the source file and try again." : "The package could not be verified. Select the source file and try again."]"
              data-copy-cancelled="@T["Upload cancelled."]"
              data-copy-expired="@T["This upload expired. Select the file to start again."]"
-             data-copy-too-large="@T["Packages must not exceed 4 GiB."]"
+             data-copy-too-large="@T[IsResource ? "Files must not exceed 4 GiB." : "Packages must not exceed 4 GiB."]"
              data-copy-network-error="@T["The upload request failed. Check the connection and try again."]"
              data-copy-library-error="@T["The upload controls could not be loaded. Reload the page and try again."]"
              data-copy-file-mismatch="@T["This file does not match the active upload. Select the original file or cancel it first."]"
              data-copy-cancel-confirm="@T["Cancel this upload? The received bytes will be discarded."]"
-             data-copy-remove-confirm="@T["Remove the current package from this draft?"]"
-             data-copy-current-package="@T["Current package"]"
-             data-copy-no-package="@T["No package is attached to this draft."]"
+             data-copy-remove-confirm="@T[IsResource ? "Remove the full resource pack from this draft?" : "Remove the current package from this draft?"]"
+             data-copy-current-package="@T[IsResource ? "Current full resource pack" : "Current package"]"
+             data-copy-no-package="@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]"
              data-copy-upload-progress="@T["Upload progress"]"
              data-copy-expires="@T["Expires {0}"]"
-             data-copy-publish-build="@T["Publish build {0}"]"
+             data-copy-publish-build="@T[IsResource ? "Publish resource {0}" : "Publish build {0}"]"
              data-copy-no-release-notes="@T["No release notes."]"
              data-copy-byte-length="@T["{0} bytes"]"
              data-copy-bytes="@T["{0} of {1}"]">
         <AntiforgeryToken />
         <div class="upload-heading">
             <div>
-                <h2>@T["Full installer"]</h2>
-                <p>@T["Upload one package for this target. Interrupted uploads can be resumed for 24 hours."]</p>
+                <h2>@T[IsResource ? "Resource files" : "Full installer"]</h2>
+                <p>@T[IsResource ? "Upload the full resource pack and any direct patches." : "Upload one package for this target. Interrupted uploads can be resumed for 24 hours."]</p>
             </div>
             <span class="upload-limit">@T["Maximum 4 GiB"]</span>
         </div>
 
         <div class="artifact-card" data-current-artifact hidden>
             <div>
-                <span class="field-label">@T["Current package"]</span>
+                <span class="field-label">@T[IsResource ? "Current full resource pack" : "Current package"]</span>
                 <strong data-artifact-name></strong>
                 <small><span data-artifact-size></span> · <code data-artifact-sha></code></small>
             </div>
-            <button type="button" class="button button-secondary" data-remove-artifact>@T["Remove package"]</button>
+            <button type="button" class="button button-secondary" data-remove-artifact>@T[IsResource ? "Remove full resource pack" : "Remove package"]</button>
         </div>
-        <p class="panel-empty" data-no-artifact>@T["No package is attached to this draft."]</p>
+        <p class="panel-empty" data-no-artifact>@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]</p>
 
         <div class="upload-workflow">
+            @if (IsResource)
+            {
+                <div class="field"><label for="purpose">@T["File purpose"]</label>
+                    <select id="purpose"><option value="full">@T["Full resource pack"]</option><option value="patch">@T["Resource patch"]</option></select>
+                </div>
+                <div data-patch-fields hidden>
+                    <label for="source-version">@T["Source resource version"]</label><input id="source-version" type="number" min="1" />
+                    <label for="source-sha">@T["Source file SHA-256"]</label><input id="source-sha" maxlength="64" />
+                    <label for="patch-format">@T["Patch format"]</label><input id="patch-format" value="vcdiff" />
+                </div>
+            }
             <label class="button button-primary file-picker is-disabled">
-                <span data-file-label>@T["Select package"]</span>
+                <span data-file-label>@T[IsResource ? "Select resource file" : "Select package"]</span>
                 <input type="file" data-package-file disabled />
             </label>
             <button type="button" class="button button-secondary" data-cancel-upload hidden>@T["Cancel upload"]</button>
@@ -101,30 +115,69 @@ else
         <p class="form-success" data-upload-success role="status" hidden></p>
     </section>
 
+    @if (IsResource)
+    {
+        <section class="panel resource-selection">
+            <h2>@T["Compatible installers"]</h2>
+            @if (draft.CurrentArtifact is null)
+            {
+                <p>@T["Upload the full resource pack to choose compatible installers."]</p>
+            }
+            else
+            {
+                <EditForm Model="Selection" FormName="resource-selection" OnValidSubmit="SaveSelectionAsync">
+                    <input type="hidden" name="Selection.ExpectedRevision" value="@Selection.ExpectedRevision" />
+                    <details><summary>@T["Choose compatible installers"] (@(draft.CompatibleInstallers?.Count ?? 0))</summary>
+                        @foreach (var installer in eligible)
+                        {
+                            <label class="installer-choice"><input type="checkbox" name="installerId" value="@installer.Id"
+                                checked="@(draft.CompatibleInstallers?.Any(i => i.InstallerReleaseId == installer.Id) == true)" />
+                                @installer.DisplayVersion · @T["build {0}", installer.Build] · @draft.Platform / @draft.Architecture</label>
+                        }
+                        @if (eligible.Count == 0) { <p>@T["No published installers for this target."]</p> }
+                    </details>
+                    @foreach (var selected in draft.CompatibleInstallers ?? [])
+                    {
+                        <p>@T["build {0}", selected.Build] · <code>@selected.InstallerReleaseId</code>
+                        @if (!eligible.Any(i => i.Id == selected.InstallerReleaseId)) { <strong>@T["Retired"]</strong> }</p>
+                    }
+                    <button class="button button-secondary">@T["Save selection"]</button>
+                    @if (selectionError != null) { <p class="form-error" role="alert">@selectionError</p> }
+                </EditForm>
+            }
+            @foreach (var patch in draft.Patches ?? [])
+            {
+                <div class="artifact-card"><div><strong>@patch.Artifact.FileName</strong>
+                    <small>@patch.Source.SourceVersion → @draft.ResourceVersion · @patch.Source.Format · @T["Source file SHA-256"] <code>@patch.Source.SourceSha256</code></small>
+                    <small>@T["Patch SHA-256"] <code>@patch.Artifact.Sha256</code></small></div>
+                    <button class="button button-secondary" data-remove-patch="@patch.Artifact.Id">@T["Remove patch"]</button></div>
+            }
+        </section>
+    }
     <section class="panel publish-panel">
         <div class="section-heading">
             <div>
                 <h2>@T["Publish release"]</h2>
-                <p>@T["Review this release and its installer. Publishing makes them public and cannot be undone."]</p>
+                <p>@T[IsResource ? "Review the resource files and compatible installers before publishing." : "Review this release and its installer. Publishing makes them public and cannot be undone."]</p>
             </div>
         </div>
         <dl class="publication-review">
             <div><dt>@T["Channel"]</dt><dd data-publish-channel>@draft.ChannelId</dd></div>
             <div><dt>@T["Target"]</dt><dd data-publish-target>@draft.Platform / @draft.Architecture</dd></div>
-            <div><dt>@T["Display version"]</dt><dd data-publish-version>@draft.DisplayVersion</dd></div>
-            <div><dt>@T["Build"]</dt><dd data-publish-build>@draft.Build</dd></div>
+            <div><dt>@T[IsResource ? "Runtime" : "Display version"]</dt><dd data-publish-version>@(IsResource ? draft.RuntimeVersion : draft.DisplayVersion)</dd></div>
+            <div><dt>@T[IsResource ? "Resource version" : "Build"]</dt><dd data-publish-build>@(draft.ResourceVersion ?? draft.Build)</dd></div>
             <div class="publication-notes"><dt>@T["Release notes"]</dt><dd data-publish-notes>@(string.IsNullOrWhiteSpace(draft.ReleaseNotes) ? T["No release notes."] : draft.ReleaseNotes)</dd></div>
             <div data-publish-artifact hidden="@(draft.CurrentArtifact is null)">
-                <dt>@T["Installer"]</dt>
+                <dt>@T[IsResource ? "Full resource pack" : "Installer"]</dt>
                 <dd><strong data-publish-artifact-name>@draft.CurrentArtifact?.FileName</strong><small><span data-publish-artifact-size>@(draft.CurrentArtifact is null ? "" : T["{0} bytes", draft.CurrentArtifact.Length.ToString("N0")])</span> · <code data-publish-artifact-sha>@draft.CurrentArtifact?.Sha256</code></small></dd>
             </div>
         </dl>
-        <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact is not null)">@T["Attach a ready installer before publishing."]</p>
+        <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact is not null)">@T[IsResource ? "Attach a full resource pack before publishing." : "Attach a ready installer before publishing."]</p>
         <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync">
             <input type="hidden" name="Publish.ExpectedRevision" value="@Publish.ExpectedRevision" data-publish-revision />
             <p class="notice" data-publish-upload-notice hidden="@(draft.ActiveUpload is null)">@T["Cancel the active upload or wait for it to finish before publishing."]</p>
             @if (publishError is not null) { <p class="form-error" role="alert">@publishError</p> }
-            <button class="button button-primary" type="submit" data-publish-button disabled="@(draft.CurrentArtifact is null || draft.ActiveUpload is not null)">@T["Publish build {0}", draft.Build]</button>
+            <button class="button button-primary" type="submit" data-publish-button disabled="@(draft.CurrentArtifact is null || draft.ActiveUpload is not null || IsResource && draft.CompatibleInstallers?.Count == 0)">@T[IsResource ? "Publish resource {0}" : "Publish build {0}", draft.ResourceVersion ?? draft.Build]</button>
         </EditForm>
     </section>
 
@@ -135,7 +188,9 @@ else
             {
                 <div class="conflict-panel" role="alert">
                     <strong>@T["This draft changed while you were editing."]</strong>
-                    <p>@T["Your typed values are preserved below. The saved release is now version {0}, build {1}.", currentAfterConflict.DisplayVersion, currentAfterConflict.Build]</p>
+                    <p>@(IsResource
+                        ? T["Your typed values are preserved below. The saved resource version is {0}.", currentAfterConflict.ResourceVersion!]
+                        : T["Your typed values are preserved below. The saved release is now version {0}, build {1}.", currentAfterConflict.DisplayVersion, currentAfterConflict.Build])</p>
                     <div class="saved-notes">
                         <span>@T["Currently saved release notes"]</span>
                         <pre>@(string.IsNullOrEmpty(currentAfterConflict.ReleaseNotes) ? T["(empty)"] : currentAfterConflict.ReleaseNotes)</pre>
@@ -146,8 +201,8 @@ else
             <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync">
                 <input type="hidden" name="Edit.ExpectedRevision" value="@Edit.ExpectedRevision" />
                 <div class="two-columns">
-                    <div class="field"><label for="version">@T["Display version"]</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div>
-                    <div class="field"><label for="build">@T["Build"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="0" required /></div>
+                    @if (!IsResource) { <div class="field"><label for="version">@T["Display version"]</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div> }
+                    <div class="field"><label for="build">@T[IsResource ? "Resource version" : "Build"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="@(IsResource ? 1 : 0)" required /></div>
                 </div>
                 <div class="field">
                     <label for="notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label>
@@ -161,14 +216,14 @@ else
 
         <aside class="panel danger-panel">
             <h2>@T["Discard draft"]</h2>
-            <p>@T["This removes build {0} for {1} from management lists.", draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
-            <p class="discard-file-summary" data-discard-file-summary>@T["No package is attached to this draft."]</p>
+            <p>@T[IsResource ? "This removes resource {0} for {1} from management lists." : "This removes build {0} for {1} from management lists.", draft.ResourceVersion ?? draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
+            <p class="discard-file-summary" data-discard-file-summary>@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]</p>
             <details open="@(discardError is not null)">
                 <summary>@T["Review and confirm"]</summary>
                 <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync">
                     <input type="hidden" name="Discard.ExpectedRevision" value="@Discard.ExpectedRevision" />
                     @if (discardError is not null) { <p class="form-error" role="alert">@discardError</p> }
-                    <button class="button button-danger" type="submit">@T["Discard build {0}", draft.Build]</button>
+                    <button class="button button-danger" type="submit">@T[IsResource ? "Discard resource {0}" : "Discard build {0}", draft.ResourceVersion ?? draft.Build]</button>
                 </EditForm>
             </details>
         </aside>
@@ -184,6 +239,28 @@ else
     private DiscardDraftModel Discard => DiscardFormModel ??= new();
     private PublishDraftModel Publish => PublishFormModel ??= new();
     private DraftView? draft;
+    private bool IsResource => draft?.ResourceVersion is not null;
+    private IReadOnlyList<InstallerOption> eligible = [];
+    private string? selectionError;
+    [SupplyParameterFromForm(FormName = "resource-selection", Name = "Selection")]
+    public PublishDraftModel? SelectionForm { get; set; }
+    private PublishDraftModel Selection => SelectionForm ??= new();
+
+    private async Task SaveSelectionAsync()
+    {
+        var ids = HttpContext!.Request.Form["installerId"].Select(v => Guid.TryParse(v, out var id) ? id : Guid.Empty).ToArray();
+        try
+        {
+            await Releases.SetInstallersAsync(DraftId, new(Selection.ExpectedRevision, ids));
+            Navigation.NavigateTo($"/admin/drafts/{DraftId}");
+        }
+        catch (ManagementException ex)
+        {
+            selectionError = ManagementFeedback.Localize(T, ex);
+            draft = await ReloadDraftOrNavigateAsync();
+            if (draft != null) Selection.ExpectedRevision = draft.Revision;
+        }
+    }
     private AppView? application;
     private bool notFound;
     private DraftView? currentAfterConflict;
@@ -197,14 +274,16 @@ else
         if (draft is null)
             return;
         application = await Releases.GetAppAsync(draft.AppId);
-        if (HttpContext?.Request.Method is { } method && HttpMethods.IsGet(method))
+        if (IsResource) eligible = await Releases.GetInstallerOptionsAsync(DraftId);
+        if (SelectionForm is null) Selection.ExpectedRevision = draft.Revision;
+        if (PublishFormModel is null) Publish.ExpectedRevision = draft.Revision;
+        if (DiscardFormModel is null) Discard.ExpectedRevision = draft.Revision;
+        if (EditFormModel is null || HttpContext?.Request.Method is { } method && HttpMethods.IsGet(method))
         {
             Edit.DisplayVersion = draft.DisplayVersion;
-            Edit.Build = draft.Build;
+            Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
-            Discard.ExpectedRevision = draft.Revision;
-            Publish.ExpectedRevision = draft.Revision;
         }
     }
 
@@ -213,12 +292,15 @@ else
         editError = null;
         if (Edit.Build is not long build)
         {
-            editError = T["Build is required."];
+            editError = T[IsResource ? "Resource version must be positive." : "Build is required."];
             return;
         }
         try
         {
-            draft = await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision));
+            draft = IsResource
+                ? await Releases.UpdateResourceDraftAsync(DraftId, new(build, Edit.ReleaseNotes, Edit.ExpectedRevision))
+                : await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision));
+            if (IsResource) Navigation.NavigateTo($"/admin/drafts/{DraftId}");
             Edit.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
             Publish.ExpectedRevision = draft.Revision;
@@ -259,7 +341,7 @@ else
                 return;
             Discard.ExpectedRevision = draft.Revision;
             Edit.DisplayVersion = draft.DisplayVersion;
-            Edit.Build = draft.Build;
+            Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
             Publish.ExpectedRevision = draft.Revision;
@@ -274,7 +356,7 @@ else
         try
         {
             var published = await Publications.PublishAsync(DraftId, Publish.ExpectedRevision);
-            Navigation.NavigateTo(published.ReleaseUrl);
+            Navigation.NavigateTo(IsResource ? $"/admin/apps/{draft!.AppId}" : published.ReleaseUrl);
         }
         catch (ManagementConflictException exception)
         {
@@ -284,7 +366,7 @@ else
             Publish.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
             Edit.DisplayVersion = draft.DisplayVersion;
-            Edit.Build = draft.Build;
+            Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExpectedRevision = draft.Revision;
             publishError = ManagementFeedback.Localize(T, exception);

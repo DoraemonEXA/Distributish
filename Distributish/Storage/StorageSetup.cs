@@ -24,6 +24,7 @@ public static class StorageSetup
         });
         services.AddScoped<ReleaseManagementService>();
         services.AddScoped<PublicationService>();
+        services.AddSingleton<ReleaseManifests>();
         services.AddScoped<StorefrontService>();
         services.AddScoped<UploadManagementService>();
         services.AddSingleton<UploadMaintenanceSignal>();
@@ -102,6 +103,7 @@ public static class StorageSetup
             Directory.CreateDirectory(options.KeysPath);
             Directory.CreateDirectory(options.UploadsPath);
             Directory.CreateDirectory(options.ArtifactsPath);
+            Directory.CreateDirectory(options.ManifestsPath);
             VerifyUploadMove(options);
             var probePath = Path.Combine(options.RootPath, $".write-probe-{Guid.NewGuid():N}");
             using var probe = new FileStream(

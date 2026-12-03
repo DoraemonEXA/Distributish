@@ -20,7 +20,17 @@ public sealed record CreateUploadRequest(
     string FileName,
     long Length,
     string Sha256,
-    long Build);
+    long? Build = null,
+    long? ResourceVersion = null,
+    PatchSource? Patch = null);
+
+public sealed record PatchSource(long SourceVersion, string SourceSha256, string Format);
+public sealed record PatchView(PatchSource Source, ArtifactView Artifact);
+public sealed record InstallerOption(Guid Id, long Build, string DisplayVersion);
+public sealed record InstallerSelection(long ExpectedRevision, Guid[] InstallerIds);
+public sealed record UpdateResourceRequest(long ResourceVersion, string? ReleaseNotes, long ExpectedRevision);
+public sealed record ResourceDraftRequest(string AppId, string ChannelId, string Platform, string Architecture,
+    long ResourceVersion, string RuntimeVersion, string? ReleaseNotes = null);
 
 public sealed record AppView(
     string Id,
@@ -40,7 +50,11 @@ public sealed record DraftView(
     long Revision,
     ArtifactView? CurrentArtifact = null,
     UploadSessionView? ActiveUpload = null,
-    UploadSessionView? LastUpload = null);
+    UploadSessionView? LastUpload = null,
+    long? ResourceVersion = null,
+    string? RuntimeVersion = null,
+    IReadOnlyList<CompatibleInstaller>? CompatibleInstallers = null,
+    IReadOnlyList<PatchView>? Patches = null);
 public sealed record ArtifactView(
     Guid Id,
     string FileName,
@@ -58,7 +72,8 @@ public sealed record UploadSessionView(
     string? ErrorCode,
     string? ErrorMessage,
     ArtifactView? Artifact,
-    string? ResourceUrl);
+    string? ResourceUrl,
+    PatchSource? Patch = null);
 public sealed record LogoContent(byte[] Bytes, string ContentType, string ETag);
 
 public class ManagementException : Exception

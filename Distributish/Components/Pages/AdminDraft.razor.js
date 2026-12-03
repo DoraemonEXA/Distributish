@@ -60,7 +60,7 @@ async function initialize(container) {
     const config = {
         draftId: container.dataset.draftId,
         // Keep the server-rendered build as the publisher's reviewed upload target.
-        build: Number(container.dataset.build),
+        build: container.dataset.build,
         draftApi: container.dataset.draftApi,
         createApi: container.dataset.createApi,
         uploadApi: container.dataset.uploadApi,
@@ -75,6 +75,19 @@ async function initialize(container) {
     let hashing = false;
     let disposed = false;
     let suppressUploadError = false;
+    const isResource = Boolean(container.dataset.resourceVersion);
+    const purpose = document.getElementById("purpose");
+    const patchFields = container.querySelector("[data-patch-fields]");
+    if (purpose) purpose.onchange = () => { patchFields.hidden = purpose.value !== "patch"; };
+    for (const button of document.querySelectorAll("[data-remove-patch]")) {
+        button.onclick = async () => {
+            try {
+                await request(config.draftApi + "/patches/" + button.dataset.removePatch
+                    + "?expectedRevision=" + container.dataset.reviewRevision, { method: "DELETE" });
+                window.location.replace(window.location.pathname);
+            } catch (error) { showError(error.message); }
+        };
+    }
     const handleVisibilityChange = () => {
         if (document.visibilityState === "visible" && session && isProcessing(session.status)) {
             pollSession();
@@ -190,6 +203,21 @@ async function initialize(container) {
             return;
         }
         draft = loadedDraft;
+        if (isResource && String(draft.revision) !== container.dataset.reviewRevision) {
+            window.location.replace(window.location.pathname);
+            return;
+        }
+        if (purpose && draft.activeUpload) {
+            const activePatch = draft.activeUpload.patch;
+            purpose.value = activePatch ? "patch" : "full";
+            purpose.disabled = true;
+            patchFields.hidden = !activePatch;
+            if (activePatch) {
+                document.getElementById("source-version").value = container.dataset.activeSource;
+                document.getElementById("source-sha").value = activePatch.sourceSha256;
+                document.getElementById("patch-format").value = activePatch.format;
+            }
+        }
         renderArtifact(draft.currentArtifact);
         updateBuildLock(Boolean(draft.currentArtifact || draft.activeUpload));
 
@@ -207,6 +235,14 @@ async function initialize(container) {
     }
 
     async function createSession(file, sha256) {
+        const target = isResource ? { resourceVersion: container.dataset.resourceVersion } : { build: config.build };
+        if (purpose?.value === "patch") {
+            target.patch = {
+                sourceVersion: document.getElementById("source-version").value,
+                sourceSha256: document.getElementById("source-sha").value.trim(),
+                format: document.getElementById("patch-format").value.trim(),
+            };
+        }
         const result = await request(config.createApi, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
@@ -214,7 +250,7 @@ async function initialize(container) {
                 fileName: file.name,
                 length: file.size,
                 sha256,
-                build: config.build,
+                ...target,
             }),
         });
         renderSession(result);
@@ -442,10 +478,10 @@ async function initialize(container) {
         if (draft) {
             if (elements.publishChannel) elements.publishChannel.textContent = draft.channelId;
             if (elements.publishTarget) elements.publishTarget.textContent = draft.platform + " / " + draft.architecture;
-            if (elements.publishVersion) elements.publishVersion.textContent = draft.displayVersion;
-            if (elements.publishBuild) elements.publishBuild.textContent = String(draft.build);
+            if (elements.publishVersion) elements.publishVersion.textContent = isResource ? draft.runtimeVersion : draft.displayVersion;
+            if (elements.publishBuild) elements.publishBuild.textContent = (isResource ? container.dataset.resourceVersion : draft.build);
             if (elements.publishNotes) elements.publishNotes.textContent = draft.releaseNotes || copy("noReleaseNotes");
-            if (elements.publishButton) elements.publishButton.textContent = copy("publishBuild", draft.build);
+            if (elements.publishButton) elements.publishButton.textContent = copy("publishBuild", isResource ? container.dataset.resourceVersion : draft.build);
         }
         if (elements.publishArtifact) {
             elements.publishArtifact.hidden = !artifact;
@@ -462,7 +498,7 @@ async function initialize(container) {
             if (elements.publishArtifactSha) elements.publishArtifactSha.textContent = artifact.sha256;
         }
         if (elements.publishButton) {
-            elements.publishButton.disabled = !artifact || uploadActive;
+            elements.publishButton.disabled = !artifact || uploadActive || (isResource && !draft?.compatibleInstallers?.length);
         }
         if (elements.publishUploadNotice) {
             elements.publishUploadNotice.hidden = !uploadActive;
@@ -477,6 +513,7 @@ async function initialize(container) {
         if (!elements.build) {
             return;
         }
+        if (isResource) locked = Boolean(draft?.activeUpload || draft?.patches?.length);
         elements.build.readOnly = locked;
         elements.build.setAttribute("aria-disabled", String(locked));
     }

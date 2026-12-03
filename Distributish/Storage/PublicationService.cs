@@ -6,6 +6,7 @@ namespace Distributish.Storage;
 public sealed class PublicationService(
     IDbContextFactory<DistributishDbContext> dbFactory,
     UploadManagementService uploadManagement,
+    ReleaseManifests manifests,
     DataRootOptions options,
     TimeProvider timeProvider)
 {
@@ -62,57 +63,122 @@ public sealed class PublicationService(
             if (release.CurrentArtifactId is null)
             {
                 throw new ManagementConflictException(
-                    "The release does not have a ready installer.",
+                    release.ResourceVersion == null ? "The release does not have a ready installer." : "The release does not have a ready resource pack.",
                     currentRevision: release.Revision);
             }
 
             var artifact = await LoadCurrentArtifactAsync(db, release, cancellationToken);
-            var artifactPath = options.GetArtifactPath(artifact.StorageKey);
-            if (!File.Exists(artifactPath) || new FileInfo(artifactPath).Length != artifact.Length)
+            if (!FileIsReady(artifact))
+                throw UnavailableFile(release);
+
+            if (release.ResourceVersion is long version)
             {
-                throw new ManagementConflictException(
-                    "The ready installer is unavailable.",
-                    currentRevision: release.Revision);
+                await SignResourceAsync(db, release, artifact, version, cancellationToken);
+            }
+            else
+            {
+                await AdvanceInstallerBuildAsync(db, release, cancellationToken);
+                manifests.Sign(release, artifact, null, null);
             }
 
-            var target = await db.PublishedTargetFor(release).SingleOrDefaultAsync(cancellationToken);
-            if (target is not null && release.Build <= target.HighestBuild)
-            {
-                throw new ManagementConflictException(
-                    "Build {0} must be greater than the highest published build {1} for this target.",
-                    [release.Build, target.HighestBuild],
-                    currentRevision: release.Revision,
-                    highestPublishedBuild: target.HighestBuild);
-            }
-
-            if (target is null)
-            {
-                target = new PublishedInstallerTarget
-                {
-                    AppId = release.AppId,
-                    ChannelId = release.ChannelId,
-                    Platform = release.Platform,
-                    Architecture = release.Architecture
-                };
-                db.PublishedInstallerTargets.Add(target);
-            }
-            target.HighestBuild = release.Build;
-
-            var channelPublications = db.Releases.Where(item => item.AppId == release.AppId
+            var publications = db.Releases.Where(item => item.AppId == release.AppId
                 && item.ChannelId == release.ChannelId && item.PublicationOrder != null && !item.IsDiscarded);
-            var latestOrder = await channelPublications.MaxAsync(item => item.PublicationOrder, cancellationToken);
+            var latestOrder = await publications.MaxAsync(item => item.PublicationOrder, cancellationToken);
             release.PublicationOrder = (latestOrder ?? 0) + 1;
             var now = timeProvider.GetUtcNow();
             release.PublishedAtUtc = now;
             release.Revision++;
             release.UpdatedAtUtc = now;
             await db.SaveChangesAsync(cancellationToken);
-            // Retire old URLs in the same transaction. The periodic sweep reclaims their files and rows.
-            await channelPublications.OrderByDescending(item => item.PublicationOrder).Skip(ReleasesPerChannel)
+            var resources = release.ResourceVersion != null;
+            await publications.Where(item => (item.ResourceVersion != null) == resources)
+                .OrderByDescending(item => item.PublicationOrder).Skip(ReleasesPerChannel)
                 .ExecuteUpdateAsync(setters => setters.SetProperty(item => item.IsDiscarded, true), cancellationToken);
             transaction.Commit();
             return PublishedReleaseView.From(release, artifact);
         }
+    }
+
+    private async Task SignResourceAsync(DistributishDbContext db, ReleaseDraft release, ReleaseArtifact full,
+        long version, CancellationToken cancellationToken)
+    {
+        var installers = await db.CompatibleInstallers.Where(i => i.ResourceReleaseId == release.Id)
+            .OrderBy(i => i.Build).ToListAsync(cancellationToken);
+        if (installers.Count == 0)
+            throw new ManagementConflictException("Choose at least one compatible installer.", currentRevision: release.Revision);
+        var eligible = await ReleaseManagementService.InstallerOptions(db, release).ToListAsync(cancellationToken);
+        foreach (var installer in installers)
+        {
+            if (!eligible.Any(i => i.Id == installer.InstallerReleaseId && i.Build == installer.Build))
+                throw new ManagementConflictException("Installer {0} (build {1}) is no longer available.",
+                    [installer.InstallerReleaseId, installer.Build], currentRevision: release.Revision);
+            var watermark = await db.ResourceWatermarks.FindAsync(
+                [installer.InstallerReleaseId, release.RuntimeVersion!], cancellationToken);
+            if (watermark == null)
+            {
+                watermark = new ResourceWatermark { InstallerReleaseId = installer.InstallerReleaseId,
+                    RuntimeVersion = release.RuntimeVersion! };
+                db.ResourceWatermarks.Add(watermark);
+            }
+            if (version <= watermark.HighestVersion)
+                throw new ManagementConflictException("Installer {0} (build {1}) already received resource version {2}.",
+                    [installer.InstallerReleaseId, installer.Build, watermark.HighestVersion], currentRevision: release.Revision);
+            watermark.HighestVersion = version;
+        }
+        var files = await (from patch in db.ResourcePatches.AsNoTracking()
+                           where patch.ReleaseId == release.Id
+                           join file in db.Artifacts.AsNoTracking() on patch.ArtifactId equals file.Id into linked
+                           from file in linked.DefaultIfEmpty()
+                           orderby patch.SourceVersion, patch.Format, patch.ArtifactId
+                           select new { Patch = patch, File = file }).ToListAsync(cancellationToken);
+        var patches = new List<PatchView>(files.Count);
+        foreach (var row in files)
+        {
+            var patch = row.Patch;
+            if (patch.SourceVersion <= 0 || patch.SourceVersion >= version ||
+                row.File is not { IsAvailable: true } file || file.ReleaseId != release.Id || !FileIsReady(file))
+                throw new ManagementConflictException("A patch is unavailable or has an invalid source version.",
+                    currentRevision: release.Revision);
+            patches.Add(new PatchView(new PatchSource(patch.SourceVersion, patch.SourceSha256, patch.Format),
+                UploadManagementService.ToView(file)));
+        }
+        manifests.Sign(release, full, installers, patches);
+    }
+
+    private bool FileIsReady(ReleaseArtifact artifact)
+    {
+        var file = new FileInfo(options.GetArtifactPath(artifact.StorageKey));
+        return file.Exists && file.Length == artifact.Length;
+    }
+
+    private static ManagementConflictException UnavailableFile(ReleaseDraft release) => new(
+        release.ResourceVersion == null ? "The ready installer is unavailable." : "The ready resource pack is unavailable.",
+        currentRevision: release.Revision);
+
+    private static async Task AdvanceInstallerBuildAsync(DistributishDbContext db, ReleaseDraft release, CancellationToken cancellationToken)
+    {
+        var target = await db.PublishedTargetFor(release).SingleOrDefaultAsync(cancellationToken);
+        if (target is not null && release.Build <= target.HighestBuild)
+        {
+            throw new ManagementConflictException(
+                "Build {0} must be greater than the highest published build {1} for this target.",
+                [release.Build, target.HighestBuild],
+                currentRevision: release.Revision,
+                highestPublishedBuild: target.HighestBuild);
+        }
+
+        if (target is null)
+        {
+            target = new PublishedInstallerTarget
+            {
+                AppId = release.AppId,
+                ChannelId = release.ChannelId,
+                Platform = release.Platform,
+                Architecture = release.Architecture
+            };
+            db.PublishedInstallerTargets.Add(target);
+        }
+        target.HighestBuild = release.Build;
     }
 
     private async Task ExpireActiveUploadAsync(Guid releaseId, CancellationToken cancellationToken)
@@ -138,8 +204,6 @@ public sealed class PublicationService(
                 item => item.Id == artifactId && item.ReleaseId == release.Id && item.IsAvailable,
                 cancellationToken)
             : null;
-        return artifact ?? throw new ManagementConflictException(
-            "The ready installer is unavailable.",
-            currentRevision: release.Revision);
+        return artifact ?? throw UnavailableFile(release);
     }
 }

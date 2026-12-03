@@ -56,9 +56,10 @@ public sealed class StorefrontService(
     internal async Task<InstallerDownload?> GetDownloadAsync(Guid artifactId, CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
-        var artifact = await PublishedPackages(db)
-            .Where(package => package.Artifact.Id == artifactId)
-            .Select(package => package.Artifact)
+        var artifact = await db.Artifacts.AsNoTracking()
+            .Where(a => a.Id == artifactId && a.IsAvailable && db.Releases.Any(r => r.Id == a.ReleaseId
+                && !r.IsDiscarded && r.PublishedAtUtc != null && (r.CurrentArtifactId == a.Id ||
+                    db.ResourcePatches.Any(p => p.ReleaseId == r.Id && p.ArtifactId == a.Id))))
             .SingleOrDefaultAsync(cancellationToken);
         if (artifact is null)
             return null;
@@ -91,7 +92,7 @@ public sealed class StorefrontService(
     private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db) =>
         from release in db.Releases.AsNoTracking()
         join artifact in db.Artifacts.AsNoTracking() on release.CurrentArtifactId equals artifact.Id
-        where !release.IsDiscarded && release.PublishedAtUtc != null
+        where !release.IsDiscarded && release.PublishedAtUtc != null && release.ResourceVersion == null
             && artifact.ReleaseId == release.Id && artifact.IsAvailable
         select new PublishedPackage { Release = release, Artifact = artifact };
 

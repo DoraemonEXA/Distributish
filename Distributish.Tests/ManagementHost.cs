@@ -4,6 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using System.Security.Cryptography;
 
 namespace Distributish.Tests;
 
@@ -49,9 +50,16 @@ internal sealed class ManagementHost(
         string? adminTotpSecret)
     {
         var configuration = new ConfigurationManager();
+        var signingKeyPath = Path.Combine(dataRoot, "test-signing.pem");
+        if (Directory.Exists(dataRoot) && !File.Exists(signingKeyPath))
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            File.WriteAllText(signingKeyPath, key.ExportPkcs8PrivateKeyPem());
+        }
         configuration.AddInMemoryCollection(new Dictionary<string, string?>
         {
             ["Distributish:DataRoot"] = dataRoot,
+            ["Distributish:SigningKeyPath"] = signingKeyPath,
             ["Distributish:CiKey"] = ciKey ?? string.Empty,
             ["Distributish:AdminTotpSecret"] = adminTotpSecret ?? string.Empty
         });

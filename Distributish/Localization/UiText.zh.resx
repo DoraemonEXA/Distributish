@@ -255,4 +255,49 @@
     <data name="Build {0} must be greater than the highest published build {1} for this target." xml:space="preserve"><value>此目标的构建号 {0} 必须大于已发布的最高构建号 {1}。</value></data>
     <data name="Published releases cannot be changed." xml:space="preserve"><value>已发布的版本不能再修改。</value></data>
     <data name="A published release already exists for this target and build." xml:space="preserve"><value>此目标和构建号已有一个已发布版本。</value></data>
+    <data name="New resource release" xml:space="preserve"><value>新建资源发布</value></data>
+    <data name="Runtime" xml:space="preserve"><value>运行时</value></data>
+    <data name="Resource version" xml:space="preserve"><value>资源版本</value></data>
+    <data name="Resource {0}" xml:space="preserve"><value>资源 {0}</value></data>
+    <data name="Publish resource {0}" xml:space="preserve"><value>发布资源 {0}</value></data>
+    <data name="Resource files" xml:space="preserve"><value>资源文件</value></data>
+    <data name="File purpose" xml:space="preserve"><value>文件用途</value></data>
+    <data name="Full resource pack" xml:space="preserve"><value>完整资源包</value></data>
+    <data name="Resource patch" xml:space="preserve"><value>资源补丁</value></data>
+    <data name="Source resource version" xml:space="preserve"><value>起始资源版本</value></data>
+    <data name="Source file SHA-256" xml:space="preserve"><value>源文件 SHA-256</value></data>
+    <data name="Patch format" xml:space="preserve"><value>补丁格式</value></data>
+    <data name="Patch SHA-256" xml:space="preserve"><value>补丁 SHA-256</value></data>
+    <data name="Remove patch" xml:space="preserve"><value>移除补丁</value></data>
+    <data name="Compatible installers" xml:space="preserve"><value>兼容的安装包</value></data>
+    <data name="Upload the full resource pack to choose compatible installers." xml:space="preserve"><value>上传完整资源包后即可选择兼容的安装包。</value></data>
+    <data name="Choose compatible installers" xml:space="preserve"><value>选择兼容的安装包</value></data>
+    <data name="No published installers for this target." xml:space="preserve"><value>此目标没有可选的已发布安装包。</value></data>
+    <data name="Retired" xml:space="preserve"><value>已淘汰</value></data>
+    <data name="Save selection" xml:space="preserve"><value>保存选择</value></data>
+    <data name="Review the resource files and compatible installers before publishing." xml:space="preserve"><value>请在发布前核对资源文件及兼容安装包。</value></data>
+    <data name="Choose at least one compatible installer." xml:space="preserve"><value>请至少选择一个兼容的安装包。</value></data>
+    <data name="A valid release signing key is required." xml:space="preserve"><value>发布需要可用的签名私钥。</value></data>
+    <data name="Installer {0} (build {1}) is no longer available." xml:space="preserve"><value>安装包 {0}（构建号 {1}）已不可用。</value></data>
+    <data name="Installer {0} (build {1}) already received resource version {2}." xml:space="preserve"><value>安装包 {0}（构建号 {1}）已发布过资源版本 {2}。</value></data>
+    <data name="An installer is no longer available for this target: {0}." xml:space="preserve"><value>以下安装包已不适用于此目标：{0}。</value></data>
+    <data name="Finish the upload and remove patches before changing the target resource version." xml:space="preserve"><value>更改目标资源版本前请完成上传并移除补丁。</value></data>
+    <data name="Resource version must be positive." xml:space="preserve"><value>资源版本必须为正整数。</value></data>
+    <data name="Invalid patch source version or format." xml:space="preserve"><value>补丁起始版本或格式无效。</value></data>
+    <data name="A patch is unavailable or has an invalid source version." xml:space="preserve"><value>补丁不可用或起始版本无效。</value></data>
+    <data name="Attach a full resource pack before publishing." xml:space="preserve"><value>请先上传完整资源包再发布。</value></data>
+    <data name="Discard resource {0}" xml:space="preserve"><value>丢弃资源 {0}</value></data>
+    <data name="This removes resource {0} for {1} from management lists." xml:space="preserve"><value>从管理列表移除 {1} 的资源 {0}。</value></data>
+    <data name="Upload the full resource pack and any direct patches." xml:space="preserve"><value>请上传完整资源包及可选的直达补丁。</value></data>
+    <data name="Resource file ready." xml:space="preserve"><value>资源文件已就绪。</value></data>
+    <data name="The resource file could not be verified. Select the source file and try again." xml:space="preserve"><value>资源文件校验失败。请选择源文件后重试。</value></data>
+    <data name="Files must not exceed 4 GiB." xml:space="preserve"><value>单份文件不能超过 4 GiB。</value></data>
+    <data name="Remove the full resource pack from this draft?" xml:space="preserve"><value>要从此草稿移除完整资源包吗？</value></data>
+    <data name="Current full resource pack" xml:space="preserve"><value>当前完整资源包</value></data>
+    <data name="This draft has no full resource pack." xml:space="preserve"><value>此草稿尚未关联完整资源包。</value></data>
+    <data name="Remove full resource pack" xml:space="preserve"><value>移除完整资源包</value></data>
+    <data name="Select resource file" xml:space="preserve"><value>选择资源文件</value></data>
+    <data name="The release does not have a ready resource pack." xml:space="preserve"><value>此发布尚无就绪的完整资源包。</value></data>
+    <data name="The ready resource pack is unavailable." xml:space="preserve"><value>已就绪的完整资源包不可用。</value></data>
+    <data name="Your typed values are preserved below. The saved resource version is {0}." xml:space="preserve"><value>下方保留了你输入的内容。当前已保存的资源版本为 {0}。</value></data>
 </root>

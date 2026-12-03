@@ -76,6 +76,7 @@ try
     app.MapManagementUiEndpoints();
     app.MapManagementApi();
     app.MapDistributionEndpoints();
+    app.MapUpdates();
     app.MapUploadProtocol();
     if (app.Environment.IsDevelopment())
         app.MapOpenApi();

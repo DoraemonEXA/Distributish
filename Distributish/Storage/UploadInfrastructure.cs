@@ -96,18 +96,15 @@ public sealed class UploadFinalizationWorker(
         var collectOrphans = true;
         while (!stoppingToken.IsCancellationRequested)
         {
+            var deferred = false;
             try
             {
                 if (collectOrphans)
                 {
                     // Advance before the pass so a failed full sweep still backs off.
                     nextFullSweep = System.Diagnostics.Stopwatch.GetTimestamp() + fullSweepTicks;
-                    await maintenance.RunOnceAsync(stoppingToken);
                 }
-                else
-                {
-                    await maintenance.RunPendingAsync(stoppingToken);
-                }
+                deferred = await maintenance.RunCoreAsync(collectOrphans, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -119,9 +116,11 @@ public sealed class UploadFinalizationWorker(
             }
             var remainingTicks = Math.Max(0, nextFullSweep - System.Diagnostics.Stopwatch.GetTimestamp());
             var remaining = TimeSpan.FromSeconds((double)remainingTicks / System.Diagnostics.Stopwatch.Frequency);
-            var signaled = await signal.WaitAsync(remaining, stoppingToken);
-            collectOrphans = !signaled
-                || System.Diagnostics.Stopwatch.GetTimestamp() >= nextFullSweep;
+            // A tus request or a status poll can still own a completed session's lease.
+            // Retry that work even if no subsequent upload signals the worker.
+            var retry = TimeSpan.FromSeconds(1);
+            await signal.WaitAsync(deferred && retry < remaining ? retry : remaining, stoppingToken);
+            collectOrphans = System.Diagnostics.Stopwatch.GetTimestamp() >= nextFullSweep;
         }
     }
 }

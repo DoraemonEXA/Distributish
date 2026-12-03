@@ -11,6 +11,23 @@ internal static class ManagementApi
     {
         var group = app.MapGroup(Prefix).RequireAuthorization().WithTags("Management");
         group.AddEndpointFilter(HandleManagementErrors);
+        group.MapPost("/resource-drafts", async (ResourceDraftRequest request, ReleaseManagementService releases, CancellationToken ct) =>
+        {
+            var draft = await releases.CreateResourceDraftAsync(request, ct);
+            return TypedResults.Created($"{Prefix}/drafts/{draft.Id}", draft);
+        });
+        group.MapGet("/drafts/{id:guid}/installers", (Guid id, ReleaseManagementService releases, CancellationToken ct) =>
+            releases.GetInstallerOptionsAsync(id, ct));
+        group.MapPut("/resource-drafts/{id:guid}", (Guid id, UpdateResourceRequest request, ReleaseManagementService releases, CancellationToken ct) =>
+            releases.UpdateResourceDraftAsync(id, request, ct));
+        group.MapPut("/drafts/{id:guid}/installers", (Guid id, InstallerSelection request, ReleaseManagementService releases, CancellationToken ct) =>
+            releases.SetInstallersAsync(id, request, ct));
+        group.MapDelete("/drafts/{id:guid}/patches/{artifactId:guid}", async (Guid id, Guid artifactId,
+            long expectedRevision, ReleaseManagementService releases, CancellationToken ct) =>
+        {
+            await releases.RemovePatchAsync(id, artifactId, expectedRevision, ct);
+            return TypedResults.NoContent();
+        });
 
         group.MapGet("/apps", (ReleaseManagementService releases, CancellationToken ct) =>
             releases.ListAppsAsync(ct));
@@ -167,7 +184,8 @@ internal static class ManagementApi
         upload.Artifact,
         UploadProtocol.CollectionPath,
         upload.ResourceUrl,
-        upload.ResourceUrl is not null);
+        upload.ResourceUrl is not null,
+        upload.Patch);
 
     internal sealed record PublishRequest(long ExpectedRevision);
 
@@ -185,5 +203,6 @@ internal static class ManagementApi
         ArtifactView? Artifact,
         string UploadUrl,
         string? ResourceUrl,
-        bool ContentCreated);
+        bool ContentCreated,
+        PatchSource? Patch);
 }

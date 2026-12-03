@@ -29,9 +29,10 @@ else
         <section class="panel admin-main">
             <div class="section-heading">
                 <h2>@T["Drafts"]</h2>
+                <a class="button button-secondary" href="/admin/apps/@Uri.EscapeDataString(AppId)?resource=true">@T["New resource release"]</a>
                 <a class="button button-primary" href="/admin/apps/@Uri.EscapeDataString(AppId)?create=true">@T["New draft"]</a>
             </div>
-            @if (Create)
+            @if (Create || Resource)
             {
                 <EditForm Model="NewDraft" FormName="create-draft" OnValidSubmit="CreateDraftAsync" class="inset-form">
                     <div class="three-columns">
@@ -40,8 +41,15 @@ else
                         <div class="field"><label for="architecture">@T["Architecture"]</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
                     </div>
                     <div class="two-columns">
-                        <div class="field"><label for="display-version">@T["Display version"]</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
-                        <div class="field"><label for="build">@T["Build"]</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="0" required /></div>
+                        @if (Resource)
+                        {
+                            <div class="field"><label for="runtime">@T["Runtime"]</label><InputText id="runtime" @bind-Value="NewDraft.Runtime" required /></div>
+                        }
+                        else
+                        {
+                            <div class="field"><label for="display-version">@T["Display version"]</label><InputText id="display-version" @bind-Value="NewDraft.DisplayVersion" placeholder="1.2.0" /></div>
+                        }
+                        <div class="field"><label for="build">@T[Resource ? "Resource version" : "Build"]</label><InputNumber id="build" @bind-Value="NewDraft.Build" min="@(Resource ? 1 : 0)" required /></div>
                     </div>
                     <div class="field"><label for="release-notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
                     @if (draftError is not null) { <p class="form-error" role="alert">@draftError</p> }
@@ -59,7 +67,7 @@ else
                     {
                         <a class="draft-row" href="/admin/drafts/@draft.Id">
                             <span class="target-badge">@draft.Platform / @draft.Architecture</span>
-                            <span><strong>@draft.DisplayVersion</strong><small>@draft.ChannelId · @T["build {0}", draft.Build]</small></span>
+                            <span><strong>@draft.DisplayVersion</strong><small>@draft.ChannelId · @(draft.ResourceVersion == null ? T["build {0}", draft.Build] : T["Resource {0}", draft.ResourceVersion])</small></span>
                             <span aria-hidden="true">→</span>
                         </a>
                     }
@@ -84,7 +92,7 @@ else
                     {
                         <a class="draft-row" href="@release.ReleaseUrl">
                             <span class="target-badge">@release.Platform / @release.Architecture</span>
-                            <span><strong>@release.DisplayVersion</strong><small>@release.ChannelId · @T["build {0}", release.Build] · @release.PublishedAtUtc.ToLocalTime().ToString("g")</small></span>
+                            <span><strong>@release.DisplayVersion</strong><small>@release.ChannelId · @(release.ResourceVersion == null ? T["build {0}", release.Build] : T["Resource {0}", release.ResourceVersion]) · @release.PublishedAtUtc.ToLocalTime().ToString("g")</small></span>
                             <span class="status-badge">@T["Published"]</span>
                         </a>
                     }
@@ -130,6 +138,7 @@ else
 @code {
     [Parameter] public string AppId { get; set; } = string.Empty;
     [SupplyParameterFromQuery] public bool Create { get; set; }
+    [SupplyParameterFromQuery] public bool Resource { get; set; }
     [SupplyParameterFromQuery] public string? LogoError { get; set; }
     [SupplyParameterFromForm(FormName = "edit-app", Name = "EditApp")] public EditAppModel? AppForm { get; set; }
     [SupplyParameterFromForm(FormName = "create-channel", Name = "NewChannel")] public NewChannelModel? ChannelForm { get; set; }
@@ -149,7 +158,7 @@ else
         {
             app = await Releases.GetAppAsync(AppId);
             drafts = await Releases.ListDraftsAsync(AppId);
-            publishedReleases = (await Storefront.GetAppAsync(AppId))?.Releases ?? [];
+            publishedReleases = [.. (await Storefront.GetAppAsync(AppId))?.Releases ?? [], .. await Releases.PublishedResourcesAsync(AppId)];
         }
         catch (ManagementException error) when (error is ManagementNotFoundException or ManagementValidationException)
         {
@@ -195,7 +204,11 @@ else
                 draftError = T["Build is required."];
                 return;
             }
-            var created = await Releases.CreateDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture, NewDraft.DisplayVersion, NewDraft.Build.Value, NewDraft.ReleaseNotes));
+            var created = Resource
+                ? await Releases.CreateResourceDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture,
+                    NewDraft.Build.Value, NewDraft.Runtime, NewDraft.ReleaseNotes), default)
+                : await Releases.CreateDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture,
+                    NewDraft.DisplayVersion, NewDraft.Build.Value, NewDraft.ReleaseNotes));
             Navigation.NavigateTo($"/admin/drafts/{created.Id}");
         }
         catch (ManagementConflictException ex) when (ex.ExistingReleaseId is not null) { draftError = T["{0} Existing release: {1}", ManagementFeedback.Localize(T, ex), ex.ExistingReleaseId]; }
@@ -210,6 +223,7 @@ else
     public sealed class NewChannelModel { public string Id { get; set; } = string.Empty; }
     public sealed class NewDraftModel
     {
+        public string Runtime { get; set; } = string.Empty;
         public string ChannelId { get; set; } = "stable";
         public string Platform { get; set; } = "windows";
         public string Architecture { get; set; } = "x64";

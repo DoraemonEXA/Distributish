@@ -10,6 +10,36 @@ namespace Distributish.Tests;
 public sealed partial class UploadTests
 {
     [Fact]
+    public async Task CompletedUploadRetriesAfterAnOccupiedLeaseWithoutAnotherRequest()
+    {
+        await using var host = WithoutAutomaticMaintenance();
+        using var ci = Client(host);
+        var draft = await CreateDraft(ci);
+        var session = await Upload(ci, draft.Id, "completed"u8.ToArray());
+        var sweepProbe = Path.Combine(root, "manifests", $"{Guid.NewGuid():N}.json");
+        await File.WriteAllTextAsync(sweepProbe, "{}");
+        using var worker = ActivatorUtilities.CreateInstance<UploadFinalizationWorker>(
+            host.Services, new UploadMaintenanceSignal());
+        try
+        {
+            await using (await host.Services.GetRequiredService<UploadOperationLeases>().AcquireAsync(session.Id))
+            {
+                await worker.StartAsync(CancellationToken.None);
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                while (File.Exists(sweepProbe)) await Task.Delay(25, timeout.Token);
+                await AwaitState(ci, session, "verifying");
+            }
+            await AwaitState(ci, session, "ready");
+            Assert.Equal(Digest("completed"u8.ToArray()), (await GetDraft(ci, draft.Id)).CurrentArtifact!.Sha256,
+                ignoreCase: true);
+        }
+        finally
+        {
+            await worker.StopAsync(CancellationToken.None);
+        }
+    }
+
+    [Fact]
     public async Task ReplacementRetainsOldBytesUntilVerifiedAndReclaimsDetachedFiles()
     {
         await using var host = WithoutAutomaticMaintenance();

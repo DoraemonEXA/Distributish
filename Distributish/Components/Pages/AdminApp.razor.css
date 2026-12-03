@@ -1,5 +1,6 @@
 .section-heading {
     margin-block-end: 1rem;
+    flex-wrap: wrap;
 }
 
 .section-heading h2 {

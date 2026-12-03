@@ -9,7 +9,8 @@ internal static class ManagementOpenApi
         services.AddOpenApi(options =>
         {
             options.ShouldInclude = description =>
-                description.RelativePath?.StartsWith("api/v1/manage/", StringComparison.Ordinal) == true;
+                description.RelativePath?.StartsWith("api/v1/manage/", StringComparison.Ordinal) == true
+                || description.RelativePath == "api/v1/apps/{id}/updates";
             options.AddDocumentTransformer((document, _, _) =>
             {
                 document.Info.Title = "Distributish management API";
@@ -34,10 +35,43 @@ internal static class ManagementOpenApi
                     new() { [new OpenApiSecuritySchemeReference("AdminCookie", document)] = [] }
                 ];
                 AddTusProtocolPaths(document);
+                var update = document.Paths?[Distribution.UpdateEndpoints.Route].Operations?[HttpMethod.Get];
+                if (update != null)
+                {
+                    update.Security = [];
+                    if (update.Responses?["200"].Content?.TryGetValue("application/json", out var media) == true
+                        && media is OpenApiMediaType json)
+                    {
+                        json.Examples = new Dictionary<string, IOpenApiExample>
+                        {
+                            ["installer"] = UpdateExample("Build 120 discovers installer 121", "6ecf7d93-d29a-47f2-a1ec-48acfcadfa8e"),
+                            ["resource"] = UpdateExample("Build 121, runtime R, resource 35 discovers resource 36", "0ca031a8-e71e-4e77-acca-d938f75db48c"),
+                            ["current"] = new OpenApiExample { Value = new System.Text.Json.Nodes.JsonObject { ["status"] = "no_update" } }
+                        };
+                    }
+                    update.Description += """
+
+                        Example: ?channel=stable&platform=windows&architecture=x64&build=121&runtime_version=R&resource_version=35
+                        HTTP 200 update: {"status":"update","manifest_url":"/api/v1/releases/{id}/manifest.json","signature_url":"/api/v1/releases/{id}/manifest.sig"}.
+                        The two URLs identify the selected installer or resource release. HTTP 200 when current: {"status":"no_update"}.
+                        A resource version without a runtime returns 400. Unknown and draft-only applications return 404.
+                        """;
+                }
                 return Task.CompletedTask;
             });
         });
     }
+
+    private static OpenApiExample UpdateExample(string summary, string id) => new()
+    {
+        Summary = summary,
+        Value = new System.Text.Json.Nodes.JsonObject
+        {
+            ["status"] = "update",
+            ["manifest_url"] = Storage.ReleaseManifests.Url(Guid.Parse(id)),
+            ["signature_url"] = Storage.ReleaseManifests.Url(Guid.Parse(id), true)
+        }
+    };
 
     private static void AddTusProtocolPaths(OpenApiDocument document)
     {

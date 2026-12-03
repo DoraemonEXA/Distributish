@@ -554,9 +554,14 @@ public sealed partial class PublishingTests : IDisposable
     private static async Task<ArtifactView> UploadReady(
         HttpClient client,
         Guid draftId,
-        byte[] bytes)
+        byte[] bytes,
+        PatchSource? patch = null)
     {
-        using var reserved = await ReserveRaw(client, draftId, (await GetDraft(client, draftId)).Build, "setup.bin", bytes);
+        var draft = await GetDraft(client, draftId);
+        using var reserved = draft.ResourceVersion == null
+            ? await ReserveRaw(client, draftId, draft.Build, "setup.bin", bytes)
+            : await client.PostAsJsonAsync($"{Api}/drafts/{draftId}/uploads",
+                new CreateUploadRequest("setup.bin", bytes.Length, Digest(bytes), ResourceVersion: draft.ResourceVersion, Patch: patch));
         var session = await Read<UploadReservation>(reserved);
         static string Field(string key, string value) => $"{key} {Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}";
         var metadata = string.Join(',',

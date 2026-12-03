@@ -1,4 +1,6 @@
 using System.Diagnostics;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Distributish.Storage;
 using Microsoft.EntityFrameworkCore;
 
@@ -50,9 +52,11 @@ public sealed partial class PublishingTests
                     VALUES ({artifact}, {id}, {id.ToString("N")}, {key}, 'setup.bin', 1, {Digest(bytes)}, 1, {time});
                     """);
             }
+            await db.Database.MigrateAsync("20261203072202_AddChannelRetention");
         }
 
         await using var host = new ManagementHost(root);
+        host.SetConfiguration("Distributish:SigningKeyPath", "");
         using var client = Anonymous(host);
         await using var migrated = new DistributishDbContext(options);
         Assert.False(migrated.Database.HasPendingModelChanges());
@@ -68,5 +72,20 @@ public sealed partial class PublishingTests
         Assert.Equal(expected.Length, await migrated.Releases.CountAsync());
         Assert.Equal(expected.Length, await migrated.Artifacts.CountAsync());
         Assert.Equal(expected.Select(id => $"{id:N}.bin"), Directory.GetFiles(artifactsPath).Select(Path.GetFileName).Order());
+        Assert.Equal("{\"status\":\"no_update\"}", await client.GetStringAsync(Updates + "0"));
+        host.SetConfiguration("Distributish:SigningKeyPath", Path.Combine(root, "test-signing.pem"));
+        await RunMaintenance(host);
+        var found = await client.GetFromJsonAsync<JsonElement>(Updates + "0");
+        var manifestUrl = found.GetProperty("manifest_url").GetString()!;
+        var signatureUrl = found.GetProperty("signature_url").GetString()!;
+        var raw = await client.GetByteArrayAsync(manifestUrl);
+        var signature = await client.GetByteArrayAsync(signatureUrl);
+        var full = JsonSerializer.Deserialize<JsonElement>(raw).GetProperty("full");
+        Assert.Equal(new byte[] { 5 }, await client.GetByteArrayAsync(full.GetProperty("url").GetString()));
+        await host.DisposeAsync();
+        await using var restart = new ManagementHost(root);
+        using var restarted = Anonymous(restart);
+        Assert.Equal(raw, await restarted.GetByteArrayAsync(manifestUrl));
+        Assert.Equal(signature, await restarted.GetByteArrayAsync(signatureUrl));
     }
 }

@@ -10,15 +10,17 @@ public sealed record PublishedReleaseView(
     long Build,
     string ReleaseNotes,
     DateTimeOffset PublishedAtUtc,
-    ArtifactView Artifact)
+    ArtifactView Artifact,
+    long? ResourceVersion = null,
+    string? RuntimeVersion = null)
 {
-    public string ReleaseUrl => $"/releases/{Id}";
+    public string ReleaseUrl => ResourceVersion == null ? $"/releases/{Id}" : ReleaseManifests.Url(Id);
     public string DownloadUrl => $"/api/v1/artifacts/{Artifact.Id}/download";
 
     internal static PublishedReleaseView From(ReleaseDraft release, ReleaseArtifact artifact) => new(
         release.Id, release.AppId, release.ChannelId, release.Platform, release.Architecture,
         release.DisplayVersion, release.Build, release.ReleaseNotes, release.PublishedAtUtc!.Value,
-        UploadManagementService.ToView(artifact));
+        UploadManagementService.ToView(artifact), release.ResourceVersion, release.RuntimeVersion);
 }
 
 public sealed record StoreAppView(string Id, string DisplayName, IReadOnlyList<PublishedReleaseView> Releases)

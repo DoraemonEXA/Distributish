@@ -9,3 +9,4 @@ riderModule.iml
 .codex/
 
 *.sln.DotSettings.user
+*.pem

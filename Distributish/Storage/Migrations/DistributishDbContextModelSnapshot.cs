@@ -17,6 +17,22 @@ namespace Distributish.Storage.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
 
+            modelBuilder.Entity("Distributish.Storage.CompatibleInstaller", b =>
+                {
+                    b.Property<Guid>("ResourceReleaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("InstallerReleaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Build")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("ResourceReleaseId", "InstallerReleaseId");
+
+                    b.ToTable("CompatibleInstallers");
+                });
+
             modelBuilder.Entity("Distributish.Storage.DistributionApp", b =>
                 {
                     b.Property<string>("Id")
@@ -185,6 +201,9 @@ namespace Distributish.Storage.Migrations
                     b.Property<bool>("IsDiscarded")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("ManifestKey")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Platform")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -201,9 +220,15 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(32000)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("ResourceVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("Revision")
                         .IsConcurrencyToken()
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("RuntimeVersion")
+                        .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("TEXT");
@@ -219,9 +244,50 @@ namespace Distributish.Storage.Migrations
 
                     b.HasIndex("AppId", "ChannelId", "Platform", "Architecture", "Build")
                         .IsUnique()
-                        .HasFilter("\"IsDiscarded\" = 0");
+                        .HasFilter("\"IsDiscarded\" = 0 AND \"ResourceVersion\" IS NULL");
 
                     b.ToTable("Releases", (string)null);
+                });
+
+            modelBuilder.Entity("Distributish.Storage.ResourcePatch", b =>
+                {
+                    b.Property<Guid>("ReleaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("SourceVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SourceSha256")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Format")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ArtifactId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("ReleaseId", "SourceVersion", "SourceSha256", "Format");
+
+                    b.HasIndex("ArtifactId")
+                        .IsUnique();
+
+                    b.ToTable("ResourcePatches");
+                });
+
+            modelBuilder.Entity("Distributish.Storage.ResourceWatermark", b =>
+                {
+                    b.Property<Guid>("InstallerReleaseId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("RuntimeVersion")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("HighestVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("InstallerReleaseId", "RuntimeVersion");
+
+                    b.ToTable("ResourceWatermarks");
                 });
 
             modelBuilder.Entity("Distributish.Storage.TotpCredentialState", b =>
@@ -296,6 +362,15 @@ namespace Distributish.Storage.Migrations
                     b.Property<long>("Offset")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("PatchFormat")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PatchSourceSha256")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long?>("PatchSourceVersion")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("ReleaseBuild")
                         .HasColumnType("INTEGER");
 
@@ -349,6 +424,15 @@ namespace Distributish.Storage.Migrations
                     b.ToTable("UsedTotpCodes", (string)null);
                 });
 
+            modelBuilder.Entity("Distributish.Storage.CompatibleInstaller", b =>
+                {
+                    b.HasOne("Distributish.Storage.ReleaseDraft", null)
+                        .WithMany()
+                        .HasForeignKey("ResourceReleaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Distributish.Storage.DistributionChannel", b =>
                 {
                     b.HasOne("Distributish.Storage.DistributionApp", "App")
@@ -395,6 +479,15 @@ namespace Distributish.Storage.Migrations
                     b.Navigation("App");
 
                     b.Navigation("Channel");
+                });
+
+            modelBuilder.Entity("Distributish.Storage.ResourcePatch", b =>
+                {
+                    b.HasOne("Distributish.Storage.ReleaseDraft", null)
+                        .WithMany()
+                        .HasForeignKey("ReleaseId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Distributish.Storage.UploadSession", b =>

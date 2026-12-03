@@ -23,7 +23,7 @@ public sealed class UploadManagementService(
             request.FileName,
             request.Length,
             request.Sha256,
-            request.Build,
+            request,
             cancellationToken);
     }
 
@@ -33,7 +33,7 @@ public sealed class UploadManagementService(
         string fileName,
         long length,
         string sha256,
-        long expectedBuild,
+        CreateUploadRequest request,
         CancellationToken cancellationToken = default)
     {
         uploadId = ValidateUploadId(uploadId);
@@ -58,13 +58,25 @@ public sealed class UploadManagementService(
                 "Published releases cannot be changed.",
                 currentRevision: release.Revision);
         }
-        if (release.Build != expectedBuild)
+        if (release.ResourceVersion is null && (request.Build is null || request.Patch != null || request.ResourceVersion != null)
+            || release.ResourceVersion != null && (request.ResourceVersion is null || request.Build != null))
+            throw new ManagementValidationException("Supply the version and file purpose for this draft.");
+        if (release.ResourceVersion != request.ResourceVersion || release.ResourceVersion is null && release.Build != request.Build)
         {
             throw new ManagementConflictException(
                 "The release build changed before the upload was created.",
                 currentRevision: release.Revision);
         }
 
+        var patch = request.Patch;
+        if (patch != null)
+        {
+            if (patch.SourceVersion <= 0 || patch.SourceVersion >= release.ResourceVersion
+                || string.IsNullOrWhiteSpace(patch.Format) || patch.Format.Length > 64
+                || patch.Format.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not '-' and not '_' and not '.'))
+                throw new ManagementValidationException("Invalid patch source version or format.");
+            patch = patch with { SourceSha256 = ValidateSha256(patch.SourceSha256) };
+        }
         if (release.ActiveUploadSessionId is not null)
         {
             var active = await db.UploadSessions
@@ -73,7 +85,9 @@ public sealed class UploadManagementService(
                 && UploadStatuses.IsActive(active.Status)
                 && active.ExpiresAtUtcTicks > now.UtcTicks
                 && active.DeclaredLength == length
-                && active.DeclaredSha256 == sha256)
+                && active.DeclaredSha256 == sha256
+                && active.PatchSourceVersion == patch?.SourceVersion
+                && active.PatchSourceSha256 == patch?.SourceSha256 && active.PatchFormat == patch?.Format)
             {
                 await transaction.CommitAsync(cancellationToken);
                 return await ToViewAsync(db, active, cancellationToken);
@@ -113,7 +127,10 @@ public sealed class UploadManagementService(
         {
             Id = uploadId,
             ReleaseId = release.Id,
-            ReleaseBuild = release.Build,
+            ReleaseBuild = release.ResourceVersion ?? release.Build,
+            PatchSourceVersion = patch?.SourceVersion,
+            PatchSourceSha256 = patch?.SourceSha256,
+            PatchFormat = patch?.Format,
             CreatedOrder = (await db.UploadSessions
                 .Where(item => item.ReleaseId == release.Id)
                 .Select(item => (long?)item.CreatedOrder)
@@ -411,13 +428,17 @@ public sealed class UploadManagementService(
         string uploadId,
         CancellationToken cancellationToken = default)
     {
+        var now = timeProvider.GetUtcNow();
+        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        if (!await db.UploadSessions.AnyAsync(item => item.Id == uploadId && item.ExpiresAtUtcTicks <= now.UtcTicks
+                && (item.Status == UploadStatuses.Uploading || item.Status == UploadStatuses.Verifying ||
+                    item.Status == UploadStatuses.WaitingRetry), cancellationToken))
+            return;
         await using var operationLease = operationLeases.TryAcquire(uploadId);
         if (operationLease is null)
         {
             return;
         }
-        var now = timeProvider.GetUtcNow();
-        await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var session = await db.UploadSessions
             .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
@@ -496,7 +517,8 @@ public sealed class UploadManagementService(
         session.ErrorCode,
         session.ErrorMessage,
         artifact,
-        session.ContentCreated ? $"/api/v1/manage/upload-content/{session.Id}" : null);
+        session.ContentCreated ? $"/api/v1/manage/upload-content/{session.Id}" : null,
+        session.PatchSourceVersion is long source ? new PatchSource(source, session.PatchSourceSha256!, session.PatchFormat!) : null);
 
     internal static ArtifactView ToView(ReleaseArtifact artifact) => new(
         artifact.Id,
@@ -571,7 +593,20 @@ public sealed class UploadManagementService(
             release.Revision,
             artifact,
             upload,
-            latestUpload);
+            latestUpload,
+            release.ResourceVersion,
+            release.RuntimeVersion,
+            release.ResourceVersion == null ? null : await db.CompatibleInstallers.AsNoTracking()
+                .Where(i => i.ResourceReleaseId == release.Id).OrderBy(i => i.Build).ToListAsync(cancellationToken),
+            release.ResourceVersion == null ? null : await GetPatchesAsync(db, release.Id, cancellationToken));
     }
+
+    internal static Task<List<PatchView>> GetPatchesAsync(DistributishDbContext db, Guid id, CancellationToken ct) =>
+        (from patch in db.ResourcePatches.AsNoTracking()
+         join artifact in db.Artifacts.AsNoTracking() on patch.ArtifactId equals artifact.Id
+         where patch.ReleaseId == id && artifact.ReleaseId == id && artifact.IsAvailable
+         orderby patch.SourceVersion, patch.Format, artifact.Id
+         select new PatchView(new PatchSource(patch.SourceVersion, patch.SourceSha256, patch.Format),
+             ToView(artifact))).ToListAsync(ct);
 }
 

@@ -10,32 +10,29 @@ public sealed class UploadMaintenanceService(
     DataRootOptions options,
     TimeProvider timeProvider,
     UploadOperationLeases operationLeases,
+    ReleaseManifests manifests,
     ILogger<UploadMaintenanceService> logger)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
 
-    public async Task RunOnceAsync(CancellationToken cancellationToken = default)
-    {
-        await RunCoreAsync(collectOrphans: true, cancellationToken);
-    }
+    public Task RunOnceAsync(CancellationToken cancellationToken = default) =>
+        RunCoreAsync(collectOrphans: true, cancellationToken);
 
-    internal async Task RunPendingAsync(CancellationToken cancellationToken = default)
-    {
-        await RunCoreAsync(collectOrphans: false, cancellationToken);
-    }
-
-    private async Task RunCoreAsync(bool collectOrphans, CancellationToken cancellationToken)
+    internal async Task<bool> RunCoreAsync(bool collectOrphans, CancellationToken cancellationToken)
     {
         await gate.WaitAsync(cancellationToken);
         try
         {
             await RecoverCompletedUploadsAsync(cancellationToken);
             await ExpireSessionsAsync(cancellationToken);
-            await FinalizePendingAsync(cancellationToken);
+            var deferred = await FinalizePendingAsync(cancellationToken);
             if (collectOrphans)
             {
                 await CollectOrphansAsync(cancellationToken);
+                await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+                await manifests.MaintainAsync(db, cancellationToken);
             }
+            return deferred;
         }
         finally
         {
@@ -142,7 +139,7 @@ public sealed class UploadMaintenanceService(
         }
     }
 
-    private async Task FinalizePendingAsync(CancellationToken cancellationToken)
+    private async Task<bool> FinalizePendingAsync(CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var ids = await db.UploadSessions.AsNoTracking()
@@ -154,11 +151,13 @@ public sealed class UploadMaintenanceService(
                 && release.ActiveUploadSessionId == item.Id))
             .Select(item => item.Id)
             .ToListAsync(cancellationToken);
+        var deferred = false;
         foreach (var id in ids)
         {
             await using var operationLease = operationLeases.TryAcquire(id);
             if (operationLease is null)
             {
+                deferred = true;
                 continue;
             }
             try
@@ -178,6 +177,7 @@ public sealed class UploadMaintenanceService(
                 await MarkForRetryAsync(id, exception, cancellationToken);
             }
         }
+        return deferred;
     }
 
     private async Task FinalizeAsync(string id, CancellationToken cancellationToken)
@@ -274,7 +274,7 @@ public sealed class UploadMaintenanceService(
         var release = await db.Releases.SingleAsync(item => item.Id == session.ReleaseId, cancellationToken);
         if (release.IsDiscarded
             || release.PublishedAtUtc is not null
-            || release.Build != session.ReleaseBuild
+            || (release.ResourceVersion ?? release.Build) != session.ReleaseBuild
             || release.ActiveUploadSessionId != id)
         {
             await transaction.CommitAsync(cancellationToken);
@@ -299,7 +299,22 @@ public sealed class UploadMaintenanceService(
             };
             db.Artifacts.Add(artifact);
         }
-        release.CurrentArtifactId = artifact.Id;
+        if (session.PatchSourceVersion is long sourceVersion)
+        {
+            var patch = await db.ResourcePatches.FindAsync(
+                [release.Id, sourceVersion, session.PatchSourceSha256!, session.PatchFormat!], cancellationToken);
+            if (patch == null)
+            {
+                patch = new ResourcePatch { ReleaseId = release.Id, SourceVersion = sourceVersion,
+                    SourceSha256 = session.PatchSourceSha256!, Format = session.PatchFormat! };
+                db.ResourcePatches.Add(patch);
+            }
+            patch.ArtifactId = artifact.Id;
+        }
+        else
+        {
+            release.CurrentArtifactId = artifact.Id;
+        }
         release.ActiveUploadSessionId = null;
         release.Revision++;
         release.UpdatedAtUtc = now;
@@ -404,6 +419,7 @@ public sealed class UploadMaintenanceService(
         var currentArtifactIds = await db.Releases.AsNoTracking()
             .Where(release => release.CurrentArtifactId != null)
             .Select(release => release.CurrentArtifactId!.Value)
+            .Union(db.ResourcePatches.Select(p => p.ArtifactId))
             .ToListAsync(cancellationToken);
         var referencedKeys = (await db.Artifacts.AsNoTracking()
             .Where(artifact => currentArtifactIds.Contains(artifact.Id))

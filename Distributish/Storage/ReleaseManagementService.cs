@@ -312,6 +312,8 @@ public sealed partial class ReleaseManagementService(
                 [request.ExpectedRevision],
                 currentRevision: current.Revision);
         }
+        if (current.ResourceVersion != null)
+            throw new ManagementValidationException("Use the resource draft editor for this release.");
         if (current.Build != request.Build
             && (current.ActiveUploadSessionId is not null || current.CurrentArtifactId is not null))
         {
@@ -399,6 +401,7 @@ public sealed partial class ReleaseManagementService(
                 upload.UpdatedAtUtc = now;
             }
         }
+        await db.ResourcePatches.Where(p => p.ReleaseId == id).ExecuteDeleteAsync(cancellationToken);
         release.IsDiscarded = true;
         release.ActiveUploadSessionId = null;
         release.CurrentArtifactId = null;
