@@ -405,4 +405,14 @@
   <data name="Bucket transfer failed. Check the connection and allow GET and PUT in bucket CORS for this site's origin, then reselect the file." xml:space="preserve"><value>存储桶传输失败。请检查网络，并在存储桶 CORS 规则中允许本站来源使用 GET 和 PUT，然后重新选择文件。</value></data>
   <data name="Verifying the completed file directly from the bucket…" xml:space="preserve"><value>正在从存储桶直接读取已上传文件并校验…</value></data>
   <data name="Direct uploads are unavailable. Test the bucket in release storage settings." xml:space="preserve"><value>存储桶直传不可用。请前往发布文件存储设置重新测试。</value></data>
+  <data name="Edit allowed origins" xml:space="preserve"><value>编辑允许的来源</value></data>
+  <data name="Allowed origins" xml:space="preserve"><value>允许的来源</value></data>
+  <data name="Enter one site origin per line. Saving grants GET and PUT. Clearing the field removes this destination’s rule." xml:space="preserve"><value>每行输入一个网站来源。保存后允许这些来源使用 GET 和 PUT。清空并保存会移除此存储位置的规则。</value></data>
+  <data name="This destination has no saved rule. The suggested origin is your current admin site." xml:space="preserve"><value>此存储位置尚未保存规则。已填入当前管理站点的来源供参考。</value></data>
+  <data name="Save bucket CORS" xml:space="preserve"><value>保存存储桶 CORS 设置</value></data>
+  <data name="Bucket CORS settings saved." xml:space="preserve"><value>已保存存储桶 CORS 设置。</value></data>
+  <data name="Enter exact HTTP or HTTPS origins, such as https://example.com, without paths or wildcards." xml:space="preserve"><value>请输入完整的 HTTP 或 HTTPS 来源（例如 https://example.com），并省略路径和通配符。</value></data>
+  <data name="Could not read the bucket CORS rules. Check that the provider supports the CORS API and the credentials have s3:GetBucketCORS permission." xml:space="preserve"><value>无法读取存储桶的 CORS 规则。请确认服务商支持 CORS API，并且凭据具有 s3:GetBucketCORS 权限。</value></data>
+  <data name="Could not save the bucket CORS rules. Check the provider’s CORS settings and s3:PutBucketCORS permission." xml:space="preserve"><value>无法保存存储桶的 CORS 规则。请检查服务商的 CORS 设置及 s3:PutBucketCORS 权限。</value></data>
+  <data name="The bucket’s allowed origins changed. Review the current list and save again." xml:space="preserve"><value>存储桶允许的来源已变更。请核对当前列表后再次保存。</value></data>
 </root>

@@ -30,10 +30,8 @@ def exercise(work, bucket_url, bucket):
     storage = boto3.client("s3", endpoint_url=bucket_url, aws_access_key_id="local",
                            aws_secret_access_key="local-secret", region_name="us-east-1")
     storage.create_bucket(Bucket=bucket)
-    def allow_origin(origin):
-        storage.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": [
-            {"AllowedOrigins": [origin], "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"]}]})
-    allow_origin("https://another-site.example")
+    other_rule = {"ID": "other-app", "AllowedOrigins": [base, "https://another-site.example"],
+                  "AllowedMethods": ["GET"], "AllowedHeaders": ["range"], "ExposeHeaders": ["ETag"], "MaxAgeSeconds": 60}
     key = ec.generate_private_key(ec.SECP256R1())
     pem = work / "signing.pem"
     pem.write_bytes(key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8,
@@ -48,7 +46,8 @@ def exercise(work, bucket_url, bucket):
     parts, reads, tus_requests = [], [], []
     with sync_playwright() as playwright:
         browser = playwright.chromium.launch(channel="msedge")
-        page = browser.new_page(locale="en-US", viewport={"width": 390, "height": 844})
+        context = browser.new_context(locale="en-US", viewport={"width": 390, "height": 844})
+        page = context.new_page()
         page.set_default_timeout(30000)
         page.on("request", lambda r: tus_requests.append(r.method) if "/manage/upload-content" in r.url else None)
         blocked = {"part": True, "read": True}
@@ -82,6 +81,26 @@ def exercise(work, bucket_url, bucket):
                 form.locator(f"[name={name}]").fill(value)
             form.get_by_role("button", name="Test and activate").click()
             expect(page.get_by_text("Storage settings saved.")).to_be_visible()
+            page.locator(".destination summary").click()
+            page.get_by_role("link", name="Edit allowed origins").click()
+            origins = page.get_by_label("Allowed origins", exact=True)
+            save_cors = page.get_by_role("button", name="Save bucket CORS")
+            saved = page.get_by_text("Bucket CORS settings saved.", exact=True)
+            expect(origins).to_have_value(base)
+            save_cors.click()
+            expect(saved).to_be_visible()
+            managed_id = storage.get_bucket_cors(Bucket=bucket)["CORSRules"][0]["ID"]
+            origins.fill("")
+            save_cors.click()
+            expect(page.get_by_text("This destination has no saved rule.", exact=False)).to_be_visible()
+            try:
+                storage.get_bucket_cors(Bucket=bucket)
+            except storage.exceptions.ClientError as error:
+                assert error.response["Error"]["Code"] == "NoSuchCORSConfiguration"
+            else:
+                raise AssertionError("The last rule was not removed")
+            storage.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": [other_rule]})
+            cors_page = page.url
             ci.manage("POST", "/apps", json=dict(id="demo", displayName="Demo", isPublicInStore=True))
             draft = ci.manage("POST", "/drafts", json=dict(appId="demo", channelId="stable", platform="windows",
                               architecture="x64", build=120, displayVersion="1.0.0"))
@@ -92,7 +111,36 @@ def exercise(work, bucket_url, bucket):
             picker.set_input_files(source)
             expect(page.locator("[data-upload-error]")).to_contain_text("CORS", timeout=45000)
             assert not parts
-            allow_origin(base)
+            page.goto(cors_page)
+            origins.fill(base + "/admin")
+            save_cors.click()
+            expect(page.get_by_text("Enter exact HTTP or HTTPS origins", exact=False)).to_be_visible()
+            assert storage.get_bucket_cors(Bucket=bucket)["CORSRules"] == [other_rule]
+            stale = context.new_page()
+            stale.goto(cors_page)
+            origins.fill(base + "\nhttps://STAGING.example:443/\n" + base)
+            save_cors.click()
+            expect(saved).to_be_visible()
+            page.reload()
+            expect(origins).to_have_value(base + "\nhttps://staging.example")
+            rules = storage.get_bucket_cors(Bucket=bucket)["CORSRules"]
+            assert rules == [other_rule, {"ID": managed_id, "AllowedOrigins": [base, "https://staging.example"],
+                                         "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"]}]
+            stale.get_by_label("Allowed origins", exact=True).fill("https://stale.example")
+            stale.get_by_role("button", name="Save bucket CORS").click()
+            expect(stale.get_by_text("The bucket’s allowed origins changed.", exact=False)).to_be_visible()
+            stale.close()
+            assert storage.get_bucket_cors(Bucket=bucket)["CORSRules"] == rules
+            origins.fill("")
+            save_cors.click()
+            expect(page.get_by_text("This destination has no saved rule.", exact=False)).to_be_visible()
+            assert storage.get_bucket_cors(Bucket=bucket)["CORSRules"] == [other_rule]
+            expect(origins).to_have_value(base)
+            save_cors.click()
+            expect(saved).to_be_visible()
+            assert storage.get_bucket_cors(Bucket=bucket)["CORSRules"][-1]["AllowedOrigins"] == [base]
+            page.goto(base + route)
+            expect(picker).to_be_enabled()
             with page.expect_request(lambda r: r.method == "PUT" and "partNumber=3" in r.url, timeout=45000):
                 picker.set_input_files(source)
             assert parts == [1, 2]

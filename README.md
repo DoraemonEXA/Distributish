@@ -32,7 +32,9 @@ dotnet run --project Distributish --launch-profile http
 
 部署到 Railway 等平台时，仍需为 `Distributish__DataRoot` 挂载持久卷。SQLite、密钥、Logo、签名清单和 tus 上传保存在卷中。使用私有桶时，管理页面通过预签名 URL 以 16 MiB 为一段直接上传，最大 4 GiB。浏览器或 CI 可在重启后继续同一会话。存储桶提供完整文件 SHA-256 时由服务核对，否则受信任的发布者直接从桶读回文件、计算 SHA-256 并确认。此时每份文件会多一次桶下载。备份应包括本地数据目录、签名私钥和仍被引用的存储桶对象。
 
-在桶的 CORS 规则中，将 AllowedOrigins 设为管理页显示的完整来源（协议、主机及非默认端口），AllowedMethods 添加 GET 和 PUT。浏览器会在上传第一段前检查。通过「测试直传和下载」可分别查看预签名上传及下载是否可用；此测试使用临时对象。商店和新版更新客户端访问原文件路径并加 `?direct=1`，服务检查发布状态后返回有效期五分钟的 307 重定向。用原路径可重新申请链接及续传，下载使用桶返回的 ETag。撤下发布后立即停止发放新链接，已发链接可用至到期或对象删除。旧下载地址、已确认无法直接下载的目标和 tus 客户端继续经应用传输。Railway 的桶流量免费，服务发送文件会计入服务出站用量。[Railway 计费](https://docs.railway.com/storage-buckets/billing)
+在「管理 → 发布文件存储」展开已保存的存储桶，点击「编辑允许的来源」。每行填写一个管理站点来源，例如 `https://your-app.up.railway.app`。首次打开时已填入当前来源，点击「保存存储桶 CORS 设置」即可。应用使用保存的 S3 凭据读取桶的现有规则，并更新此存储位置的 GET、PUT 规则。清空后保存会移除该条规则。凭据需要 `s3:GetBucketCORS` 和 `s3:PutBucketCORS` 权限。[Railway 浏览器上传配置](https://docs.railway.com/storage-buckets/uploading-serving)
+
+浏览器会在上传第一段前检查。通过「测试直传和下载」可分别查看预签名上传及下载是否可用；此测试使用临时对象。商店和新版更新客户端访问原文件路径并加 `?direct=1`，服务检查发布状态后返回有效期五分钟的 307 重定向。用原路径可重新申请链接及续传，下载使用桶返回的 ETag。撤下发布后立即停止发放新链接，已发链接可用至到期或对象删除。旧下载地址、已确认无法直接下载的目标和 tus 客户端继续经应用传输。Railway 的桶流量免费，服务发送文件会计入服务出站用量。[Railway 计费](https://docs.railway.com/storage-buckets/billing)
 
 要单独验证实际服务商，可使用专用测试桶，通过环境变量传入 `DISTRIBUTISH_TEST_S3_ENDPOINT`、`DISTRIBUTISH_TEST_S3_BUCKET`、`DISTRIBUTISH_TEST_S3_ACCESS_KEY` 和 `DISTRIBUTISH_TEST_S3_SECRET_KEY`。同一前缀下的 `PROVIDER` 取 `railway`、`r2` 或默认的 `custom`，`STYLE` 取 `virtual` 或 `path`，`REGION` 默认 `auto`。运行以下命令可测试分段上传、重启恢复、凭据更换、下载和清理。测试会在专属前缀上传 64 MiB 的直传样本和约 16 MiB 的 tus 样本，成功时回收文件。
 

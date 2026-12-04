@@ -18,6 +18,11 @@ public static class ManagementUiEndpoints
             var provider = form["provider"].ToString();
             var selection = feedback != "saved" && provider is "railway" or "r2" or "custom"
                 ? $"&storageProvider={provider}" : "";
+            if (form["action"] == "cors" && Guid.TryParse(form["id"], out var destinationId))
+            {
+                if (feedback == "saved") feedback = "corsSaved";
+                selection = $"&storageCors={destinationId}";
+            }
             return Results.LocalRedirect($"/admin?storageResult={feedback}{selection}#release-storage");
         }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
             .ExcludeFromDescription();

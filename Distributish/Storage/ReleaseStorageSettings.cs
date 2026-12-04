@@ -12,6 +12,18 @@ internal sealed record DestinationView(Guid Id, string Provider, string Endpoint
 public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbContext> factory,
     IDataProtectionProvider protection, IHostEnvironment environment)
 {
+    private readonly SemaphoreSlim corsWrites = new(1, 1);
+
+    internal async Task<BucketCorsOrigins> ReadCorsOriginsAsync(Guid id, CancellationToken ct)
+    {
+        try
+        {
+            using var bucket = await OpenAsync(id, ct);
+            return await bucket.ReadCorsOriginsAsync(ct);
+        }
+        catch (Exception ex) when (S3Bucket.IsFailure(ex, ct)) { throw new StorageSettingsException("credentials"); }
+    }
+
     private IDataProtector Protector(Guid id) =>
         protection.CreateProtector("Distributish.S3Credentials.v1", id.ToString("N"));
 
@@ -53,7 +65,7 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
         }
         else
         {
-            if (action is not ("activate" or "rotate" or "test") || !Guid.TryParse(form["id"], out var id))
+            if (action is not ("activate" or "rotate" or "test" or "cors") || !Guid.TryParse(form["id"], out var id))
                 throw new StorageSettingsException("fields");
             destination = await db.StorageDestinations.SingleOrDefaultAsync(d => d.Id == id, ct)
                 ?? throw new StorageSettingsException("fields");
@@ -70,6 +82,14 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
         try
         {
             using var bucket = Open(destination);
+            if (action == "cors")
+            {
+                if (!form.ContainsKey("allow-origins")) throw new StorageSettingsException("corsOrigin");
+                await corsWrites.WaitAsync(ct);
+                try { await bucket.SetCorsOriginsAsync(form["allow-origins"].ToString(), form["corsVersion"].ToString(), ct); }
+                finally { corsWrites.Release(); }
+                return;
+            }
             await bucket.ProbeAsync(ct);
         }
         catch (Exception ex) when (S3Bucket.IsFailure(ex, ct)) { throw new StorageSettingsException("credentials"); }
