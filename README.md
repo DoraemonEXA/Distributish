@@ -154,7 +154,7 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 
 ## 单机部署
 
-默认交付为框架依赖的发布目录。构建机运行 `dotnet publish Distributish/Distributish.csproj -c Release -o ./out`，目标机安装 ASP.NET Core Runtime 10，在发布目录中运行 `dotnet Distributish.dll`。参考部署由 Kestrel 直接提供 HTTPS，在宿主机配置监听地址和站点证书。Docker 可作为后续包装方式。[Kestrel 端点配置](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/endpoints?view=aspnetcore-10.0)
+构建机运行 `dotnet publish Distributish/Distributish.csproj -c Release -o ./out`，目标机安装 ASP.NET Core Runtime 10，在发布目录中运行 `dotnet Distributish.dll`。由 Kestrel 直接提供 HTTPS 时，在宿主机配置监听地址和站点证书。也可以在仓库根目录运行 `docker build -t distributish .` 构建包含运行时的镜像。[Kestrel 端点配置](https://learn.microsoft.com/en-us/aspnet/core/fundamentals/servers/kestrel/endpoints?view=aspnetcore-10.0)
 
 从 M1 起，通过 `Distributish__DataRoot` 指定独立数据目录的绝对路径，例如 `D:\DistributishData`。开发环境未配置时，默认使用当前用户本地应用数据目录下的 `Distributish/dev`。首次启动时服务创建 SQLite 数据库，并在启动时自动应用待执行的迁移。配置的目录不可用时，启动失败，错误消息中给出该路径。
 
@@ -163,3 +163,11 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 M1 更换应用 Logo 时保留旧 PNG，已开始读取旧文件的请求可以完成。备份目录会包含这些历史图片。
 
 带宽或磁盘成为瓶颈时再引入 S3/R2 直传与 CDN；需要多实例写入时再评估 PostgreSQL。Velopack、Expo、Electron、Tauri 等原生 Feed，TUF 和商店信息同步列入 MVP 之后。各框架在首版可自行接入通用 HTTP 接口，原生更新器兼容性需分别实测。
+
+### 从 GitHub 部署到 Railway
+
+1. 在 Railway 项目中选择 **Deploy from GitHub repo**，连接此仓库并使用仓库根目录。Railway 自动构建 `Dockerfile` 并使用镜像自带的启动命令。应用监听平台提供的 `PORT`，本地默认使用 `8080`。[Railway Dockerfile](https://docs.railway.com/builds/dockerfiles)
+2. 为服务挂载一个持久卷到 `/data`，使用单个实例。镜像默认以 `app` 用户运行。Railway 卷由 root 持有，在服务变量中设置 `RAILWAY_RUN_UID=0` 以便写入 SQLite、上传文件和密钥。[Railway 持久卷](https://docs.railway.com/volumes)
+3. 在服务的 **Public Networking** 中生成 HTTPS 域名，并设置服务变量 `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`，让管理页识别 Railway 终止的 HTTPS。此设置会信任直连方提供的转发头，请只开放 Railway HTTP 域名，将同一私有环境限于受信任服务，并保持 TCP Proxy 关闭。[Railway 公网请求头](https://docs.railway.com/networking/public-networking/specs-and-limits) · [ASP.NET Core 转发头](https://learn.microsoft.com/en-us/aspnet/core/breaking-changes/8/forwarded-headers-unknown-proxies?view=aspnetcore-10.0)
+4. 部署后在私人 `railway ssh` 会话中运行 `dotnet /app/Distributish.dll init-admin-totp`，扫码后重启服务，再通过 HTTPS 打开 `/admin` 登录。需要 CI 发布时，在 Railway 服务变量和 CI 的密钥存储中设置同一个随机高熵 `Distributish__CiKey`。
+5. 首次发布前，使用上文的 OpenSSL 命令在仓库外生成签名密钥，或使用现有部署的原密钥。在已关联该服务的本地 Railway CLI 中运行 `railway volume files upload ./release-private.pem /secrets/release-private.pem`。卷内路径对应容器中的 `/data/secrets/release-private.pem`，镜像已将其设为签名路径。在 SSH 会话中运行 `chmod 600 /data/secrets/release-private.pem`，向客户端分发对应公钥。[Railway 卷文件命令](https://docs.railway.com/cli/volume)

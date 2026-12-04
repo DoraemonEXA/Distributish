@@ -10,3 +10,18 @@ riderModule.iml
 
 *.sln.DotSettings.user
 *.pem
+*.key
+*.pfx
+*.p12
+*.secret
+secrets.json
+secrets/
+.env
+.env.*
+!.env.example
+appsettings.*.[Ll]ocal.json
+appsettings.[Ll]ocal.json
+/data/
+/out/
+distributish.db*
+key-*.xml

@@ -1,0 +1,18 @@
+# Only the web project is needed to build the image.
+*
+!Distributish/
+**/bin/
+**/obj/
+**/.*
+**/data/
+**/secrets/
+**/secrets.json
+**/distributish.db*
+**/key-*.xml
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/*.secret
+**/appsettings.*.json
+**/Properties/launchSettings.json
