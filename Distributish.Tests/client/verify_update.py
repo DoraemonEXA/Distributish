@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.error import HTTPError
 from urllib.parse import quote, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, build_opener
 
@@ -39,7 +40,22 @@ def matches(path, entry):
 
 def download(http, base, entry, dest):
     count = 0
-    with http.open(site_url(base, entry["url"])) as response, dest.open("wb") as output:
+    url = site_url(base, entry["url"]) + "?direct=1"
+    try:
+        response = http.open(url)
+    except HTTPError as redirect:
+        with redirect:
+            if redirect.code != 307:
+                raise
+            target = redirect.headers.get("Location", "")
+            parts = urlsplit(target)
+            local = ("localhost", "127.0.0.1", "::1")
+            local_dev = urlsplit(base).hostname in local and parts.hostname in local and parts.scheme == "http"
+            if (parts.scheme != "https" and not local_dev) or not parts.hostname or parts.username or parts.password:
+                raise ValueError("Invalid bucket download URL")
+        # A fresh request carries no credentials. Only this one artifact hop is permitted.
+        response = http.open(target)
+    with response, dest.open("wb") as output:
         while block := response.read(1024 * 1024):
             count += len(block)
             if count > entry["length"]:

@@ -3,6 +3,7 @@ Dependencies: cryptography, requests, pyxdelta. All credentials and uploads are 
 """
 import argparse
 import base64
+import hashlib
 from contextlib import closing, contextmanager
 import os
 from pathlib import Path
@@ -62,11 +63,14 @@ class Publisher:
     def upload(self, draft, file, patch=None):
         target = ({"resourceVersion": draft["resourceVersion"], "patch": patch}
                   if draft["resourceVersion"] is not None else {"build": draft["build"]})
-        content = file.read_bytes()
         sha = digest(file)
-        reservation = {"fileName": file.name, "length": len(content), "sha256": sha, **target}
+        reservation = {"fileName": file.name, "length": file.stat().st_size, "sha256": sha, "preferDirect": True, **target}
         reserve = f"/drafts/{draft['id']}/uploads"
         row = self.manage("POST", reserve, json=reservation)
+        if row.get("direct"):
+            self.upload_direct(row, file)
+            return self.wait_ready(row)
+        content = file.read_bytes()
         metadata = {"sessionId": row["id"], "releaseId": draft["id"], "filename": file.name, "sha256": sha}
         fields = ",".join(k + " " + base64.b64encode(v.encode()).decode() for k, v in metadata.items())
         headers = {"Tus-Resumable": "1.0.0"}
@@ -84,6 +88,42 @@ class Publisher:
             assert int(offset) == start
             self.call("PATCH", url, headers={**headers, "Upload-Offset": offset,
                       "Content-Type": "application/offset+octet-stream"}, data=content[start:end])
+        return self.wait_ready(row)
+
+    def upload_direct(self, row, file):
+        api = "/uploads/" + row["id"] + "/multipart"
+        with file.open("rb") as source:
+            while True:
+                step = self.manage("POST", api + "/next")
+                if step["done"]:
+                    return
+                if step.get("verifyUrl"):
+                    checksum = hashlib.sha256()
+                    received = 0
+                    with requests.get(step["verifyUrl"], stream=True, timeout=60, allow_redirects=False) as response:
+                        response.raise_for_status()
+                        if response.status_code != 200:
+                            raise ValueError("Unexpected bucket response")
+                        for chunk in response.iter_content(1024 * 1024):
+                            received += len(chunk)
+                            if received > row["length"]:
+                                raise ValueError("Stored object exceeds declared length")
+                            checksum.update(chunk)
+                    if received != row["length"]:
+                        raise ValueError("Incomplete verification read")
+                    self.manage("POST", api + "/verify", json={"sha256": checksum.hexdigest()})
+                    return
+                source.seek(step["offset"])
+                chunk = source.read(step["length"])
+                if len(chunk) != step["length"]:
+                    raise ValueError("Source file changed")
+                # Never forward the management session's bearer token to a bucket.
+                response = requests.put(step["putUrl"], data=chunk, timeout=120, allow_redirects=False)
+                response.raise_for_status()
+                if response.status_code != 200:
+                    raise ValueError("Unexpected bucket response")
+
+    def wait_ready(self, row):
         for _ in range(100):
             result = self.manage("GET", "/uploads/" + row["id"])
             if result["status"] == "ready": return result["artifact"]

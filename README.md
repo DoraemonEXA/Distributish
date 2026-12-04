@@ -30,12 +30,14 @@ dotnet run --project Distributish --launch-profile http
 
 存储桶凭据需要读取、写入、删除对象和执行分段上传（包括列出和中止分段上传）的权限。服务只清理自己记录的文件，使用独立的 `distributish/<位置 ID>/` 前缀。已有位置可在同一页面更换凭据，也可切回本地磁盘。切换只影响新建上传会话。已上传的安装包、完整资源包和补丁继续使用原位置和下载 URL，请保留旧桶和有效凭据。
 
-部署到 Railway 等平台时，仍需为 `Distributish__DataRoot` 挂载持久卷。SQLite、密钥、Logo、签名清单和进行中的 tus 上传保存在卷中。为同时上传的文件预留临时空间，每个文件最大 4 GiB。校验完成后，服务把文件写入选定位置。下载仍经应用服务器检查发布状态并按需转发 Range 请求。备份应包括本地数据目录、签名私钥和仍被引用的存储桶对象。
+部署到 Railway 等平台时，仍需为 `Distributish__DataRoot` 挂载持久卷。SQLite、密钥、Logo、签名清单和 tus 上传保存在卷中。使用私有桶时，管理页面通过预签名 URL 以 16 MiB 为一段直接上传，最大 4 GiB。浏览器或 CI 可在重启后继续同一会话。存储桶提供完整文件 SHA-256 时由服务核对，否则受信任的发布者直接从桶读回文件、计算 SHA-256 并确认。此时每份文件会多一次桶下载。备份应包括本地数据目录、签名私钥和仍被引用的存储桶对象。
 
-要单独验证实际服务商，可使用专用测试桶，通过环境变量传入 `DISTRIBUTISH_TEST_S3_ENDPOINT`、`DISTRIBUTISH_TEST_S3_BUCKET`、`DISTRIBUTISH_TEST_S3_ACCESS_KEY` 和 `DISTRIBUTISH_TEST_S3_SECRET_KEY`。同一前缀下的 `PROVIDER` 取 `railway`、`r2` 或默认的 `custom`，`STYLE` 取 `virtual` 或 `path`，`REGION` 默认 `auto`。运行以下命令可测试分段上传、重启恢复、凭据更换、下载和清理。测试会在专属前缀上传约 16 MiB，成功时回收文件。
+在桶的 CORS 规则中，将 AllowedOrigins 设为管理页显示的完整来源（协议、主机及非默认端口），AllowedMethods 添加 GET 和 PUT。浏览器会在上传第一段前检查。通过「测试直传和下载」可分别查看预签名上传及下载是否可用；此测试使用临时对象。商店和新版更新客户端访问原文件路径并加 `?direct=1`，服务检查发布状态后返回有效期五分钟的 307 重定向。用原路径可重新申请链接及续传，下载使用桶返回的 ETag。撤下发布后立即停止发放新链接，已发链接可用至到期或对象删除。旧下载地址、已确认无法直接下载的目标和 tus 客户端继续经应用传输。Railway 的桶流量免费，服务发送文件会计入服务出站用量。[Railway 计费](https://docs.railway.com/storage-buckets/billing)
+
+要单独验证实际服务商，可使用专用测试桶，通过环境变量传入 `DISTRIBUTISH_TEST_S3_ENDPOINT`、`DISTRIBUTISH_TEST_S3_BUCKET`、`DISTRIBUTISH_TEST_S3_ACCESS_KEY` 和 `DISTRIBUTISH_TEST_S3_SECRET_KEY`。同一前缀下的 `PROVIDER` 取 `railway`、`r2` 或默认的 `custom`，`STYLE` 取 `virtual` 或 `path`，`REGION` 默认 `auto`。运行以下命令可测试分段上传、重启恢复、凭据更换、下载和清理。测试会在专属前缀上传 64 MiB 的直传样本和约 16 MiB 的 tus 样本，成功时回收文件。
 
 ```powershell
-dotnet test Distributish.slnx -c Release --filter FullyQualifiedName~S3PackagesSurvive
+dotnet test Distributish.slnx -c Release --filter 'FullyQualifiedName~S3PackagesSurvive|FullyQualifiedName~DirectTransfersResume|FullyQualifiedName~CancelledAndExpiredDirectSessions'
 ```
 
 ### M1 管理认证配置
@@ -68,7 +70,7 @@ Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
 
 ### 上传和续传安装包
 
-浏览器在草稿页选择安装包，计算 SHA-256 后开始上传。断网或服务重启后重新打开同一草稿，选择原文件即可从已保存的偏移继续。进度达到 100% 后，服务端在后台校验并将文件关联到草稿。显示「已就绪」时，新包才成为当前完整安装包。校验过程中可关闭页面。
+浏览器在草稿页选择安装包，计算 SHA-256 后开始上传。断网或服务重启后重新打开同一草稿，选择原文件即可从已保存的偏移继续。进度达到 100% 后还需完成校验并关联草稿。直传需要发布者读回校验时，关闭页面会暂停校验，重新打开同一草稿可继续。显示「已就绪」时，新包才成为当前完整安装包。
 
 CI 可以沿用上例的 `$api`、`$headers` 和 `$draft`。先记录源文件摘要并取得上传会话 ID，供任务重试时查询。
 
@@ -80,6 +82,7 @@ $session = Invoke-RestMethod "$api/drafts/$($draft.id)/uploads" -Method Post -He
 $result = Invoke-RestMethod "$api/uploads/$($session.id)" -Headers $headers
 ```
 
+- CI 请求体加 `"preferDirect": true` 后，检查响应的 `direct`。若为 true，向 `/api/v1/manage/uploads/{id}/multipart/next` 发 POST。收到 `putUrl` 就按 `offset`、`length` 从源文件读取并 PUT，再请求 next。断线后用同一会话重新请求 next。若返回 `verifyUrl`，直接 GET 并核对长度，将实际计算的 SHA-256 作为 `{"sha256":"…"}` POST 到同一 multipart 路径下的 `/verify`。收到 `done: true` 后查询原会话直到 ready。管理凭据只随管理 API 请求发送。已有 tus 会话或使用本地磁盘时，direct 为 false。[CI 示例](Distributish.Tests/client/acceptance.py)
 - `uploadUrl` 是 tus 创建资源的入口。首次传输使用 tus 1.0 的 `POST`，提交 `Upload-Length`，以及 `sessionId`、`releaseId`、`filename`、`sha256` 四项 `Upload-Metadata`，每个值分别按 UTF-8 编码后转为 Base64。
 - `resourceUrl` 是当前会话的续传地址。用 `HEAD` 获取 `Upload-Offset`，从该偏移用 `PATCH` 提交下一段字节。tus 请求同样携带 Bearer 凭据及 `Tus-Resumable: 1.0.0`。用过期偏移收到 `409` 时重新读取偏移。建议每次发送 8 MiB。
 - 字节传齐后，按原会话 ID 查询 `status`。在 `verifying` 或 `waitingRetry` 时等待服务端处理，`ready` 时读取 `artifact` 的长度与 SHA-256。校验失败、取消和过期的会话在响应中给出相应状态。原草稿及其已有安装包可继续查看。[M2 上传实现方案](docs/m2-uploads.md)
@@ -124,7 +127,7 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 | 操作 | 请求 |
 | --- | --- |
 | 创建资源草稿 | `POST /resource-drafts`，请求体为 `{"appId":"demo","channelId":"stable","platform":"windows","architecture":"x64","runtimeVersion":"R","resourceVersion":36}` |
-| 上传完整资源包 | `POST /drafts/{id}/uploads`，传入 `resourceVersion`、`fileName`、`length` 和 `sha256`，按上文 tus 流程上传 |
+| 上传完整资源包 | `POST /drafts/{id}/uploads`，传入 `resourceVersion`、`fileName`、`length` 和 `sha256`，按上文直传或 tus 流程上传 |
 | 上传 35→36 补丁 | 在同一上传入口传入补丁文件自己的长度和摘要，另带 `"patch":{"sourceVersion":35,"sourceSha256":"<资源 35 的 SHA-256>","format":"vcdiff"}` |
 | 保存兼容关系 | `GET /drafts/{id}/installers` 获取候选安装包。`PUT /drafts/{id}/installers` 提交 `expectedRevision` 和 `installerIds` 数组 |
 | 发布 | 核对 `GET /drafts/{id}` 中的完整包、补丁与兼容集合，在 `POST /drafts/{id}/publish` 提交审核过的 `expectedRevision` |
@@ -141,14 +144,14 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 | --- | --- |
 | 页面和 API | 沿用现有 Web 项目。商店与管理页用 Blazor 静态服务器端渲染，管理页按需增加交互。Minimal API 提供发布和分发接口，与页面复用发布逻辑。通过 `Microsoft.AspNetCore.OpenApi` 生成 OpenAPI 3.1 文档。[ASP.NET Core 10 对 OpenAPI 的支持](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-10.0?view=aspnetcore-10.0#openapi-31-support) |
 | 元数据与文件 | EF Core 10 + SQLite 保存应用、版本、文件关联和发布状态。发布文件按上传会话选定的位置存入本地磁盘或私有 S3 兼容存储桶，数据库记录位置、存储键、长度和 SHA-256。[SQLite 适用场景](https://www.sqlite.org/whentouse.html) |
-| 断点传输 | 上传采用 tus 1.0，服务端用 tusdotnet 磁盘存储，浏览器用 tus-js-client 直接发 HTTP 请求，绕开 Blazor 交互连接。下载由 ASP.NET Core 文件结果启用 Range，并用强 ETag 标识不可变内容。[tus 协议](https://tus.io/protocols/resumable-upload) · [服务端](https://github.com/tusdotnet/tusdotnet) · [浏览器客户端](https://github.com/tus/tus-js-client) · [Range 支持](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.http.typedresults.physicalfile?view=aspnetcore-10.0) |
+| 断点传输 | 存储桶可用预签名分段直传和直接下载；本地磁盘和兼容上传采用 tus 1.0，服务端用 tusdotnet 磁盘存储，浏览器用 tus-js-client 直接发 HTTP 请求，绕开 Blazor 交互连接。下载由 ASP.NET Core 文件结果启用 Range，并用强 ETag 标识不可变内容。[tus 协议](https://tus.io/protocols/resumable-upload) · [服务端](https://github.com/tusdotnet/tusdotnet) · [浏览器客户端](https://github.com/tus/tus-js-client) · [Range 支持](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.http.typedresults.physicalfile?view=aspnetcore-10.0) |
 | 管理权限 | 部署时配对管理员的验证器应用。管理员输入其中的动态验证码（TOTP）完成无密码登录，取得固定 12 小时有效的 HttpOnly Cookie。浏览器写操作校验防伪令牌。CI 通过 HTTPS Bearer 头提交独立的高熵发布密钥。两种凭据可独立启用、轮换和停用。重置或停用 TOTP 配对会使已有管理员会话失效。匿名用户只能读取已发布内容。 |
 | 更新协议 | 各框架共用带版本号的 JSON Manifest。CI 或游戏构建工具生成补丁，平台登记格式、起点、终点及目标完整包。客户端只选自己能应用的格式，始终可以下载匹配的完整包。 |
 
 ## 一次发布的生命周期
 
 1. 创建应用时自动创建 `stable` 渠道。应用可以上传一个供所有渠道、发布和发布目标共用的 PNG Logo；未上传时，服务以不可变的应用 ID 在本地确定性生成图案。管理员或 CI 在选定渠道中为一个平台和架构创建安装包草稿，填写展示版本和整数 `build`，更新日志可以稍后补写。不同目标可以独立发布。发布者可以创建独立的资源草稿，上传资源后选择至少一项兼容的安装包发布。客户端对自己的安装包精确匹配 `runtime_version`，按 `resource_version` 比较资源新旧。[发布术语](GLOSSARY.md) · [M4 开发方案](docs/m4-updates.md)
-2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。上传完成后，服务端计算哈希、核对长度并将文件移入最终目录。原始文件名仅用于展示和下载。Artifact 描述文件用途、平台和架构，Patch 记录两个确定版本之间的关系。
+2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。tus 上传由服务端计算哈希并核对长度，直传对象在存储桶内封存并按上文流程校验。原始文件名仅用于展示和下载。Artifact 描述文件用途、平台和架构，Patch 记录两个确定版本之间的关系。
 3. 发布时检查所需完整包就绪，再一次性公开版本和文件。保留期内的 URL 始终指向相同字节。每个应用和渠道分别保留最近 5 次安装包发布和 5 次资源发布。下载页展示完整包，更新接口按渠道、平台及架构选择版本。
 4. 更新接口返回目标版本的 Manifest 和签名链接。客户端用预置公钥对清单原始字节验签，核对目标和版本，再按清单中的 SHA-256 校验文件。补丁不适用或应用失败时，从同一份清单取完整包。发布端选用 .NET 自带的 ECDSA P-256，客户端按约定的签名编码验签。[.NET 签名编码](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dsasignatureformat?view=net-10.0)
 
@@ -162,7 +165,7 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 
 M1 更换应用 Logo 时保留旧 PNG，已开始读取旧文件的请求可以完成。备份目录会包含这些历史图片。
 
-带宽或磁盘成为瓶颈时再引入 S3/R2 直传与 CDN；需要多实例写入时再评估 PostgreSQL。Velopack、Expo、Electron、Tauri 等原生 Feed，TUF 和商店信息同步列入 MVP 之后。各框架在首版可自行接入通用 HTTP 接口，原生更新器兼容性需分别实测。
+需要边缘缓存时再引入 CDN；需要多实例写入时再评估 PostgreSQL。Velopack、Expo、Electron、Tauri 等原生 Feed，TUF 和商店信息同步列入 MVP 之后。各框架在首版可自行接入通用 HTTP 接口，原生更新器兼容性需分别实测。
 
 ### 从 GitHub 部署到 Railway
 

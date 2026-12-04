@@ -25,6 +25,14 @@ internal sealed class BucketDownload(ReleaseArtifact artifact, ReleaseStorageSet
                 return;
             }
 
+            if (context.Request.Query["direct"] == "1" && bucket.DirectDownloadsEnabled)
+            {
+                var verb = HttpMethods.IsHead(context.Request.Method) ? HttpVerb.HEAD : HttpVerb.GET;
+                var url = await bucket.SignReadAsync(artifact.StorageKey, verb, artifact.FileName);
+                context.Response.Headers.CacheControl = "private, no-store";
+                context.Response.Redirect(url, permanent: false, preserveMethod: true);
+                return;
+            }
             var action = new ActionContext(context, context.GetRouteData(), new ActionDescriptor());
             var file = new FileContentResult(Array.Empty<byte>(), "application/octet-stream") { FileDownloadName = artifact.FileName };
             var (range, length, serveBody) = SetHeadersAndLog(action, file, artifact.Length, true,

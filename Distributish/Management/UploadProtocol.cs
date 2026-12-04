@@ -329,7 +329,7 @@ internal static class UploadProtocol
         try
         {
             var upload = await uploads.GetUploadAsync(ParseUploadId(context.FileId), context.CancellationToken);
-            if (upload.Status != UploadStatuses.Uploading
+            if (upload.Direct || upload.Status != UploadStatuses.Uploading
                 || GetRequestEntryTime(context.HttpContext, timeProvider) >= upload.ExpiresAtUtc)
             {
                 if (UploadStatuses.IsActive(upload.Status))

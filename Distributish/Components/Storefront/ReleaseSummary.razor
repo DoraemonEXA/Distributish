@@ -31,7 +31,7 @@
         <p class="release-notes-summary release-notes-empty">@T["No release notes."]</p>
     }
     <div class="release-actions">
-        <a class="button button-primary" href="@Release.DownloadUrl" download>@T["Download"]</a>
+        <a class="button button-primary" href="@(Release.DownloadUrl + "?direct=1")" download>@T["Download"]</a>
     </div>
 </article>
 

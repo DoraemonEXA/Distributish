@@ -11,6 +11,7 @@ internal static class ManagementApi
     {
         var group = app.MapGroup(Prefix).RequireAuthorization().WithTags("Management");
         group.AddEndpointFilter(HandleManagementErrors);
+        group.MapMultipartUploads();
         group.MapPost("/resource-drafts", async (ResourceDraftRequest request, ReleaseManagementService releases, CancellationToken ct) =>
         {
             var draft = await releases.CreateResourceDraftAsync(request, ct);
@@ -92,7 +93,7 @@ internal static class ManagementApi
         {
             var upload = await uploads.CreateUploadAsync(id, request, ct);
             if (upload.Status == UploadStatuses.Uploading
-                && upload.ResourceUrl is null
+                && !upload.Direct && upload.ResourceUrl is null
                 && await content.GetOffsetAsync(upload.Id, ct) is not null)
             {
                 await uploads.MarkContentCreatedAsync(Guid.ParseExact(upload.Id, "N"), ct);
@@ -115,7 +116,7 @@ internal static class ManagementApi
             await uploads.ExpireUploadIfNeededAsync(id, ct);
             var upload = await uploads.GetUploadAsync(id, ct);
             if (upload.Status == UploadStatuses.Uploading
-                && upload.ResourceUrl is null
+                && !upload.Direct && upload.ResourceUrl is null
                 && await content.GetOffsetAsync(upload.Id, ct) is not null)
             {
                 await uploads.MarkContentCreatedAsync(id, ct);
@@ -160,6 +161,16 @@ internal static class ManagementApi
                 details["highestPublishedBuild"] = build;
             return Results.Problem(statusCode: 409, detail: error.Message, extensions: details);
         }
+        catch (DirectUploadUnavailableException)
+        {
+            return Results.Problem(statusCode: 503, detail: "Direct uploads failed the storage check. Retest the bucket in release storage settings.",
+                extensions: new Dictionary<string, object?> { ["code"] = "directUnavailable" });
+        }
+        catch (Exception ex) when (context.HttpContext.Request.Path.Value?.Contains("/uploads/", StringComparison.Ordinal) == true
+            && S3Bucket.IsFailure(ex, context.HttpContext.RequestAborted))
+        {
+            return Results.Problem(statusCode: 503, detail: "Bucket unavailable. Retry the same upload session.");
+        }
         catch (ManagementValidationException error)
         {
             return Results.Problem(statusCode: 400, detail: error.Message);
@@ -182,10 +193,10 @@ internal static class ManagementApi
         upload.ErrorCode,
         upload.ErrorMessage,
         upload.Artifact,
-        UploadProtocol.CollectionPath,
+        upload.Direct ? null : UploadProtocol.CollectionPath,
         upload.ResourceUrl,
         upload.ResourceUrl is not null,
-        upload.Patch);
+        upload.Patch, upload.Direct, upload.Sealed);
 
     internal sealed record PublishRequest(long ExpectedRevision);
 
@@ -201,8 +212,8 @@ internal static class ManagementApi
         string? ErrorCode,
         string? ErrorMessage,
         ArtifactView? Artifact,
-        string UploadUrl,
+        string? UploadUrl,
         string? ResourceUrl,
         bool ContentCreated,
-        PatchSource? Patch);
+        PatchSource? Patch, bool Direct, bool Sealed);
 }

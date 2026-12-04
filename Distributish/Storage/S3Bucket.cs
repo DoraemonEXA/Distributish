@@ -6,7 +6,7 @@ using Amazon.S3.Model;
 
 namespace Distributish.Storage;
 
-internal sealed class S3Bucket : IDisposable
+internal sealed partial class S3Bucket : IDisposable
 {
     internal const long PartSize = 16L * 1024 * 1024;
     private const string DigestHeader = "x-amz-meta-sha256";
@@ -137,6 +137,7 @@ internal sealed class S3Bucket : IDisposable
             if (!actual.AsSpan().SequenceEqual(bytes)) throw new IOException();
             step = "multipart";
             await AbortPartsAsync(name, ct);
+            (destination.DirectUploads, destination.DirectDownloads) = await ProbeDirectAsync(name, bytes, digest, ct);
             verified = true;
         }
         catch (Exception ex) when (IsFailure(ex, ct)) { throw new StorageSettingsException(step); }

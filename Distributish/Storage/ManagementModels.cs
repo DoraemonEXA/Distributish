@@ -22,7 +22,8 @@ public sealed record CreateUploadRequest(
     string Sha256,
     long? Build = null,
     long? ResourceVersion = null,
-    PatchSource? Patch = null);
+    PatchSource? Patch = null,
+    bool PreferDirect = false);
 
 public sealed record PatchSource(long SourceVersion, string SourceSha256, string Format);
 public sealed record PatchView(PatchSource Source, ArtifactView Artifact);
@@ -74,7 +75,9 @@ public sealed record UploadSessionView(
     string? ErrorMessage,
     ArtifactView? Artifact,
     string? ResourceUrl,
-    PatchSource? Patch = null);
+    PatchSource? Patch = null,
+    bool Direct = false,
+    bool Sealed = false);
 public sealed record LogoContent(byte[] Bytes, string ContentType, string ETag);
 
 public class ManagementException : Exception
@@ -100,6 +103,8 @@ public sealed class ManagementValidationException(string messageFormat, params o
 
 public sealed class ManagementNotFoundException(string messageFormat, params object?[] formatArguments)
     : ManagementException(messageFormat, formatArguments);
+
+internal sealed class DirectUploadUnavailableException : Exception;
 
 public sealed class ManagementConflictException : ManagementException
 {

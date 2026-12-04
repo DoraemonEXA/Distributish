@@ -370,6 +370,12 @@ namespace Distributish.Storage.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<bool?>("DirectDownloads")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("DirectUploads")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("Endpoint")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -470,6 +476,9 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("MultipartId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Offset")
                         .HasColumnType("INTEGER");
 
@@ -490,6 +499,9 @@ namespace Distributish.Storage.Migrations
 
                     b.Property<int>("RetryCount")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("SealedETag")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Status")
                         .IsRequired()

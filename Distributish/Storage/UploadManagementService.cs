@@ -6,7 +6,8 @@ public sealed class UploadManagementService(
     IDbContextFactory<DistributishDbContext> dbFactory,
     TimeProvider timeProvider,
     UploadMaintenanceSignal maintenanceSignal,
-    UploadOperationLeases operationLeases)
+    UploadOperationLeases operationLeases,
+    ReleaseStorageSettings destinations)
 {
     public const long MaxInstallerBytes = 4L * 1024 * 1024 * 1024;
     public static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(24);
@@ -48,6 +49,10 @@ public sealed class UploadManagementService(
 
         var now = timeProvider.GetUtcNow();
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var expired = await db.UploadSessions.Where(s => s.ReleaseId == releaseId && s.MultipartId != null &&
+            s.Status == UploadStatuses.Uploading && s.ExpiresAtUtcTicks <= now.UtcTicks)
+            .Select(s => s.Id).FirstOrDefaultAsync(cancellationToken);
+        if (expired != null) await ExpireUploadIfNeededAsync(expired, cancellationToken);
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var release = await db.Releases
             .SingleOrDefaultAsync(item => item.Id == releaseId && !item.IsDiscarded, cancellationToken)
@@ -89,6 +94,9 @@ public sealed class UploadManagementService(
                 && active.PatchSourceVersion == patch?.SourceVersion
                 && active.PatchSourceSha256 == patch?.SourceSha256 && active.PatchFormat == patch?.Format)
             {
+                if (active.MultipartId != null && !request.PreferDirect)
+                    throw new ManagementConflictException("This upload uses direct multipart transfer. Resume it with a direct-capable client.",
+                        currentRevision: release.Revision);
                 await transaction.CommitAsync(cancellationToken);
                 return await ToViewAsync(db, active, cancellationToken);
             }
@@ -145,6 +153,15 @@ public sealed class UploadManagementService(
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
+        if (request.PreferDirect && session.DestinationId is Guid destinationId)
+        {
+            var supported = await db.StorageDestinations.Where(d => d.Id == destinationId)
+                .Select(d => d.DirectUploads).SingleAsync(cancellationToken);
+            if (supported == false)
+                throw new DirectUploadUnavailableException();
+            session.MultipartId = string.Empty;
+            session.FinalStorageKey = $"{Guid.NewGuid():N}.bin";
+        }
         db.UploadSessions.Add(session);
         var expectedRevision = release.Revision;
         release.ActiveUploadSessionId = session.Id;
@@ -182,6 +199,7 @@ public sealed class UploadManagementService(
             || session.FileName != fileName
             || session.DeclaredLength != length
             || session.DeclaredSha256 != sha256
+            || session.MultipartId != null
             || session.ContentCreated
             || session.Status != UploadStatuses.Uploading
             || timeProvider.GetUtcNow().UtcTicks >= session.ExpiresAtUtcTicks)
@@ -441,6 +459,12 @@ public sealed class UploadManagementService(
         {
             return;
         }
+        var pending = await db.UploadSessions.AsNoTracking().SingleOrDefaultAsync(s => s.Id == uploadId, cancellationToken);
+        if (pending is { MultipartId.Length: > 0, SealedETag: null, Status: UploadStatuses.Uploading })
+        {
+            using var bucket = await destinations.OpenAsync(pending.DestinationId!.Value, cancellationToken);
+            await MultipartUploads.RefreshExpiryAsync(db, pending, bucket, cancellationToken);
+        }
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var session = await db.UploadSessions
             .SingleOrDefaultAsync(item => item.Id == uploadId, cancellationToken);
@@ -520,7 +544,8 @@ public sealed class UploadManagementService(
         session.ErrorMessage,
         artifact,
         session.ContentCreated ? $"/api/v1/manage/upload-content/{session.Id}" : null,
-        session.PatchSourceVersion is long source ? new PatchSource(source, session.PatchSourceSha256!, session.PatchFormat!) : null);
+        session.PatchSourceVersion is long source ? new PatchSource(source, session.PatchSourceSha256!, session.PatchFormat!) : null,
+        session.MultipartId != null, session.SealedETag != null);
 
     internal static ArtifactView ToView(ReleaseArtifact artifact) => new(
         artifact.Id,

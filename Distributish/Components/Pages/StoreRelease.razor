@@ -46,7 +46,7 @@ else
                 <div><dt>SHA-256</dt><dd><code>@release.Artifact.Sha256</code></dd></div>
                 <div><dt>@T["Published"]</dt><dd>@release.PublishedAtUtc.ToLocalTime().ToString("g")</dd></div>
             </dl>
-            <a class="button button-primary full-button" href="@release.DownloadUrl" download>@T["Download {0}", release.Artifact.FileName]</a>
+            <a class="button button-primary full-button" href="@(release.DownloadUrl + "?direct=1")" download>@T["Download {0}", release.Artifact.FileName]</a>
             <p>@T["This permanent link always downloads these exact bytes."]</p>
         </aside>
     </div>

@@ -73,6 +73,9 @@ public sealed class ReleaseArtifact
 
 public sealed class UploadSession
 {
+    // Null for tus, empty until the bucket assigns a multipart upload ID.
+    public string? MultipartId { get; set; }
+    public string? SealedETag { get; set; }
     public Guid? DestinationId { get; set; }
     public long? PatchSourceVersion { get; set; }
     public string? PatchSourceSha256 { get; set; }
@@ -99,6 +102,8 @@ public sealed class UploadSession
 
 public sealed class StorageDestination
 {
+    public bool? DirectUploads { get; set; }
+    public bool? DirectDownloads { get; set; }
     public Guid Id { get; set; }
     public required string Provider { get; set; }
     public required string Endpoint { get; set; }

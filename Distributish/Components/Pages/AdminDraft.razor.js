@@ -89,6 +89,7 @@ function initialize(container) {
     let hashing = false;
     let disposed = false;
     let suppressUploadError = false;
+    let verificationAttempt;
     let requestedReviewRevision;
     const isResource = Boolean(container.dataset.resourceVersion);
     const purpose = document.getElementById("purpose");
@@ -134,7 +135,8 @@ function initialize(container) {
             if (disposed) return;
             session = reserved;
             if (normalizeStatus(session.status) === "uploading") {
-                startUpload(file, sha256, session);
+                if (session.direct) startDirect(file, session);
+                else startUpload(file, sha256, session);
             } else if (isProcessing(session.status)) {
                 schedulePoll();
             }
@@ -256,7 +258,9 @@ function initialize(container) {
         session = uploadToDisplay(draft);
         if (session) {
             renderSession(session);
-            if (isProcessing(session.status)) {
+            if (session.direct && session.sealed && session.status === "uploading" && verificationAttempt !== session.id) {
+                startDirect(null, session);
+            } else if (isProcessing(session.status)) {
                 schedulePoll();
             }
         } else {
@@ -285,10 +289,73 @@ function initialize(container) {
             body: JSON.stringify({
                 fileName: file.name,
                 length: file.size,
+                preferDirect: true,
                 sha256,
                 ...target,
             }),
         });
+    }
+
+    async function startDirect(file, reserved) {
+        const controller = new AbortController();
+        const signal = controller.signal;
+        upload = { abort: async () => controller.abort() };
+        verificationAttempt = reserved.id;
+        const api = config.uploadApi + "/" + reserved.id + "/multipart";
+        const length = Number(reserved.length ?? reserved.declaredLength);
+        window.clearTimeout(pollTimer);
+        try {
+            let step = await request(api + "/next?checkCors=true", { method: "POST", signal });
+            while (step.putUrl) {
+                if (!file) throw new Error(copy("fileMismatch"));
+                // An untyped slice avoids extra CORS headers. Fetch supplies the signed content length.
+                const response = await fetch(step.putUrl, {
+                    method: "PUT", body: file.slice(step.offset, step.offset + step.length),
+                    credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal,
+                });
+                if (!response.ok) throw new Error(copy("bucketError"));
+                const written = step.offset + step.length;
+                const percent = length ? Math.floor(written / length * 100) : 100;
+                renderStatus(copy("uploading", percent), percent, written, length, expiryText(reserved));
+                step = await request(api + "/next", { method: "POST", signal });
+            }
+            if (step.verifyUrl) {
+                renderStatus(copy("bucketVerify"), 100, length, length, expiryText(reserved));
+                const response = await fetch(step.verifyUrl, {
+                    credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", signal, cache: "no-store",
+                });
+                if (!response.ok || !response.body) throw new Error(copy("bucketError"));
+                const hasher = await window.hashwasm.createSHA256();
+                hasher.init();
+                const reader = response.body.getReader();
+                let received = 0;
+                while (true) {
+                    const { value, done } = await reader.read();
+                    if (done) break;
+                    received += value.length;
+                    if (received > length) {
+                        await reader.cancel();
+                        throw new Error(copy("fileMismatch"));
+                    }
+                    hasher.update(value);
+                }
+                if (received !== length) throw new Error(copy("bucketError"));
+                step = await request(api + "/verify", { method: "POST", signal,
+                    headers: { "Content-Type": "application/json" }, body: JSON.stringify({ sha256: hasher.digest() }) });
+            }
+            if (!step.done) throw new Error(copy("networkError"));
+            if (!disposed && !signal.aborted) {
+                upload = undefined;
+                await pollSession();
+            }
+        } catch (error) {
+            if (disposed || signal.aborted) return;
+            upload = undefined;
+            setControlsDisabled(false);
+            await loadDraft().catch(() => {});
+            showError(error instanceof TypeError || error.status === 409 && !error.message.includes("SHA-256")
+                ? copy("bucketError") : error.message);
+        }
     }
 
     function startUpload(file, sha256, uploadSession) {
@@ -377,7 +444,7 @@ function initialize(container) {
     }
 
     async function pollSession() {
-        if (!session) {
+        if (!session || upload) {
             return;
         }
         const requestedSessionId = session.id;
@@ -573,7 +640,9 @@ function initialize(container) {
             let message = copy("networkError");
             try {
                 const problem = JSON.parse(await response.text());
-                if (!document.documentElement.lang.toLowerCase().startsWith("zh")) {
+                if (problem.code === "directUnavailable") {
+                    message = copy("bucketUnavailable");
+                } else if (!document.documentElement.lang.toLowerCase().startsWith("zh")) {
                     message = problem.detail || problem.title || message;
                 }
             } catch {

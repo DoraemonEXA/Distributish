@@ -155,3 +155,9 @@ python Distributish.Tests/client/acceptance.py --browser
 Release 构建通过，62 项 .NET 测试全部通过。临时数据库覆盖了自动淘汰、删除共享资源的兼容构建、最后一个兼容构建触发资源失效，以及失效文件在重启后的保留与到期清理。测试时钟推进到七天边界，验证记录在维护任务运行前即从管理页查询中消失。直接删除失效资源会重新计算七天记录期限。[删除与到期测试](Distributish.Tests/PublishingTests.Deletion.cs)
 
 Microsoft Edge 在英中管理页验证了取消、输入版本号确认删除和缺少防伪令牌时拒绝提交。在 390 和 1440 像素宽度下核对了失效与已删除记录、变更和到期时间，并通过发布第六个构建验证了已过期标记。[浏览器验收](Distributish.Tests/client/browser_release_sections.py)
+
+### 私有存储桶直传和下载 · 本地验收
+
+Release 构建零警告，使用本地 Moto 存储桶运行全部 73 项 .NET 测试。验证了取消和过期会话的分段回收、摘要错误时保留旧包、直接下载的 Range 和 HEAD，以及删除发布后停止发放链接。[直传集成测试](Distributish.Tests/PublishingTests.DirectTransfers.cs)
+
+Microsoft Edge 和 Bearer CI 分别上传 64 MiB，在 32 MiB 处重启应用后只发送剩余两段。CORS 来源不匹配时浏览器未发送文件。模拟校验链接过期返回 403 后，重新打开草稿完成读回校验；商店下载保留文件名，独立更新客户端校验了签名、长度和 SHA-256。原 tus 浏览器和 CI 验收亦通过。实际 Railway 和 R2 服务商验收待有专用测试桶时执行。[Edge 与 CI 直传验收](Distributish.Tests/client/browser_direct_transfers.py)

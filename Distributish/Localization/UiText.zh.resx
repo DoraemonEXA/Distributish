@@ -395,4 +395,14 @@
     <data name="Secret access key" xml:space="preserve"><value>访问密钥</value></data>
     <data name="Release storage is unavailable. Retry the request." xml:space="preserve"><value>发布文件存储暂时不可用，请重试。</value></data>
     <data name="How to create R2 credentials for this bucket" xml:space="preserve"><value>如何为此存储桶创建 R2 凭据</value></data>
+  <data name="For browser uploads, allow GET and PUT in bucket CORS for this origin." xml:space="preserve"><value>浏览器直传需要在存储桶的 CORS 规则中允许以下来源使用 GET 和 PUT。</value></data>
+  <data name="Direct uploads" xml:space="preserve"><value>直传上传</value></data>
+  <data name="Direct downloads" xml:space="preserve"><value>直连下载</value></data>
+  <data name="Test direct transfers" xml:space="preserve"><value>测试直传和下载</value></data>
+  <data name="Supported" xml:space="preserve"><value>支持</value></data>
+  <data name="Unavailable" xml:space="preserve"><value>不可用</value></data>
+  <data name="Untested" xml:space="preserve"><value>尚未测试</value></data>
+  <data name="Bucket transfer failed. Check the connection and allow GET and PUT in bucket CORS for this site's origin, then reselect the file." xml:space="preserve"><value>存储桶传输失败。请检查网络，并在存储桶 CORS 规则中允许本站来源使用 GET 和 PUT，然后重新选择文件。</value></data>
+  <data name="Verifying the completed file directly from the bucket…" xml:space="preserve"><value>正在从存储桶直接读取已上传文件并校验…</value></data>
+  <data name="Direct uploads are unavailable. Test the bucket in release storage settings." xml:space="preserve"><value>存储桶直传不可用。请前往发布文件存储设置重新测试。</value></data>
 </root>

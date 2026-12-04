@@ -27,7 +27,8 @@ public static class StorageSetup
         services.AddSingleton<ReleaseManifests>();
         services.AddScoped<StorefrontService>();
         services.AddSingleton<ReleaseStorageSettings>();
-        services.AddScoped<UploadManagementService>();
+        services.AddSingleton<UploadManagementService>();
+        services.AddScoped<MultipartUploads>();
         services.AddSingleton<UploadMaintenanceSignal>();
         services.AddSingleton<UploadOperationLeases>();
         services.AddSingleton<UploadMaintenanceService>();

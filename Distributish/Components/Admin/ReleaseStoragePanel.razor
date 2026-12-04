@@ -1,5 +1,6 @@
 @using Distributish.Storage
 @inject ReleaseStorageSettings Settings
+@inject NavigationManager Navigation
 
 <section id="release-storage" class="panel storage-panel" aria-labelledby="release-storage-title">
     <h2 id="release-storage-title">@T["Release storage"]</h2>
@@ -16,13 +17,19 @@
             <button type="submit" name="action" value="local" class="button button-secondary">@T["Use local disk"]</button>
         </form>
     }
+    @if (destinations.Count > 0 || Provider != null)
+    {
+        <p>@T["For browser uploads, allow GET and PUT in bucket CORS for this origin."] <code>@(new Uri(Navigation.BaseUri).GetLeftPart(UriPartial.Authority))</code></p>
+    }
     @foreach (var item in destinations)
     {
         <details class="destination">
             <summary>@item.Bucket · @item.Endpoint</summary>
+            <p>@T["Direct uploads"] · @Capability(item.DirectUploads)<br />@T["Direct downloads"] · @Capability(item.DirectDownloads)</p>
             <form method="post" action="/admin/storage">
                 <AntiforgeryToken />
                 <input type="hidden" name="id" value="@item.Id" />
+                <button type="submit" formnovalidate name="action" value="test" class="button button-secondary">@T["Test direct transfers"]</button>
                 @if (!item.Active)
                 {
                     <button type="submit" formnovalidate name="action" value="activate" class="button button-secondary">@T["Test and activate"]</button>
@@ -90,6 +97,7 @@
     [SupplyParameterFromQuery(Name = "storageResult")] public string? Feedback { get; set; }
     private List<DestinationView> destinations = [];
     private DestinationView? active;
+    private string Capability(bool? value) => T[value switch { true => "Supported", false => "Unavailable", null => "Untested" }];
     private static readonly Dictionary<string, string> Providers = new()
     {
         ["railway"] = "Railway", ["r2"] = "Cloudflare R2", ["custom"] = "Custom S3"

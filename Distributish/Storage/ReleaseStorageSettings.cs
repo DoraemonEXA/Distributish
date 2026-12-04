@@ -7,7 +7,7 @@ namespace Distributish.Storage;
 
 internal sealed class StorageSettingsException(string code) : Exception(code);
 
-internal sealed record DestinationView(Guid Id, string Provider, string Endpoint, string Bucket, bool Active);
+internal sealed record DestinationView(Guid Id, string Provider, string Endpoint, string Bucket, bool Active, bool? DirectUploads, bool? DirectDownloads);
 
 public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbContext> factory,
     IDataProtectionProvider protection, IHostEnvironment environment)
@@ -19,7 +19,7 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
     {
         await using var db = await factory.CreateDbContextAsync(ct);
         return await db.StorageDestinations.AsNoTracking().OrderByDescending(d => d.Active).ThenBy(d => d.Bucket)
-            .Select(d => new DestinationView(d.Id, d.Provider, d.Endpoint, d.Bucket, d.Active)).ToListAsync(ct);
+            .Select(d => new DestinationView(d.Id, d.Provider, d.Endpoint, d.Bucket, d.Active, d.DirectUploads, d.DirectDownloads)).ToListAsync(ct);
     }
 
     internal async Task<S3Bucket> OpenAsync(Guid id, CancellationToken ct)
@@ -53,7 +53,7 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
         }
         else
         {
-            if (action is not ("activate" or "rotate") || !Guid.TryParse(form["id"], out var id))
+            if (action is not ("activate" or "rotate" or "test") || !Guid.TryParse(form["id"], out var id))
                 throw new StorageSettingsException("fields");
             destination = await db.StorageDestinations.SingleOrDefaultAsync(d => d.Id == id, ct)
                 ?? throw new StorageSettingsException("fields");
@@ -75,7 +75,7 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
         catch (Exception ex) when (S3Bucket.IsFailure(ex, ct)) { throw new StorageSettingsException("credentials"); }
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (action != "rotate")
+        if (isNew || action == "activate")
         {
             await db.StorageDestinations.Where(d => d.Active).ExecuteUpdateAsync(s => s.SetProperty(d => d.Active, false), ct);
             destination.Active = true;
