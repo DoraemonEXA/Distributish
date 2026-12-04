@@ -6,10 +6,13 @@ namespace Distributish.Tests;
 
 public sealed partial class BrowserFormsTests
 {
-    [Fact]
-    public async Task LanguageFormRemembersChoiceAcrossPagesAndPreservesReturnQuery()
+    [Theory]
+    [InlineData(null, "可以直接登录", "You can sign in without a code")]
+    [InlineData("JBSWY3DPEHPK3PXP", "请输入验证码", "Enter your code.")]
+    public async Task LanguageFormRemembersChoiceAcrossPagesAndPreservesReturnQuery(
+        string? secret, string chinesePrompt, string englishPrompt)
     {
-        await using var host = new ManagementHost(root);
+        await using var host = new ManagementHost(root, adminTotpSecret: secret);
         using var browser = host.CreateClient(new WebApplicationFactoryClientOptions
         {
             BaseAddress = new Uri("https://localhost"),
@@ -20,7 +23,7 @@ public sealed partial class BrowserFormsTests
         const string login = "/admin/login?returnUrl=%2Fadmin%3Fcreate%3Dtrue";
         var chinese = WebUtility.HtmlDecode(await ReadPage(browser, login));
         Assert.Contains("<html lang=\"zh-CN\"", chinese);
-        Assert.Contains("请输入验证码", chinese);
+        Assert.Contains(chinesePrompt, chinese);
         Assert.Contains($"name=\"returnUrl\" value=\"{login}\"", chinese);
 
         using var switchToEnglish = await SetLanguage(browser, chinese, "en", login);
@@ -29,7 +32,7 @@ public sealed partial class BrowserFormsTests
         Assert.Contains(switchToEnglish.Headers.GetValues("Set-Cookie"), value => value.Contains("max-age=", StringComparison.OrdinalIgnoreCase));
         var english = await ReadPage(browser, login);
         Assert.Contains("<html lang=\"en\"", english);
-        Assert.Contains("Enter your code.", english);
+        Assert.Contains(englishPrompt, english);
         Assert.Contains("Open management", await ReadPage(browser, "/"));
 
         const string unknown = "/no-such-page?sample=1";

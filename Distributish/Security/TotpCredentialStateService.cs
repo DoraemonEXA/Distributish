@@ -10,6 +10,7 @@ public sealed class TotpCredentialStateService : IDisposable
     private readonly object sync = new();
     private readonly IDbContextFactory<DistributishDbContext> dbContextFactory;
     private readonly IOptionsMonitor<DistributishSecurityOptions> options;
+    private readonly IHostEnvironment environment;
     private readonly ILogger<TotpCredentialStateService> logger;
     private readonly TimeProvider timeProvider;
     private IDisposable? changeSubscription;
@@ -20,11 +21,13 @@ public sealed class TotpCredentialStateService : IDisposable
     public TotpCredentialStateService(
         IDbContextFactory<DistributishDbContext> dbContextFactory,
         IOptionsMonitor<DistributishSecurityOptions> options,
+        IHostEnvironment environment,
         ILogger<TotpCredentialStateService> logger,
         TimeProvider timeProvider)
     {
         this.dbContextFactory = dbContextFactory;
         this.options = options;
+        this.environment = environment;
         this.logger = logger;
         this.timeProvider = timeProvider;
     }
@@ -57,6 +60,8 @@ public sealed class TotpCredentialStateService : IDisposable
 
         return Task.CompletedTask;
     }
+
+    public bool AllowsSignInWithoutCode => TryGetGeneration(CredentialFingerprint.DevelopmentWithoutTotp, out _);
 
     public bool TryGetGeneration(string credentialFingerprint, out Guid credentialGeneration)
     {
@@ -118,8 +123,11 @@ public sealed class TotpCredentialStateService : IDisposable
         initialized = true;
     }
 
-    private static string? GetFingerprint(string? secret)
+    private string? GetFingerprint(string? secret)
     {
+        if (environment.IsDevelopment() && string.IsNullOrWhiteSpace(secret))
+            return CredentialFingerprint.DevelopmentWithoutTotp;
+
         return Base32.TryDecode(secret, out _) ? CredentialFingerprint.For(secret!) : null;
     }
 }

@@ -127,6 +127,8 @@ public sealed partial class AuthTests
         using (var firstClient = CreateClient(firstHost))
         {
             var token = await GetAntiforgeryTokenAsync(firstClient);
+            var missingCode = await PostLoginAsync(firstClient, token, "");
+            Assert.Equal("/admin/login?error=invalid", missingCode.Headers.Location?.OriginalString);
             var firstLogin = await PostLoginAsync(
                 firstClient,
                 token,

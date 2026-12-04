@@ -190,6 +190,7 @@
     <data name="Discard build {0}" xml:space="preserve"><value>丢弃构建号 {0}</value></data>
     <data name="{0} Review the current target and build, then confirm again." xml:space="preserve"><value>{0} 请检查当前目标和构建号，然后再次确认。</value></data>
     <data name="Admin sign in" xml:space="preserve"><value>管理员登录</value></data>
+    <data name="You can sign in without a code because this development server has no authenticator configured." xml:space="preserve"><value>此开发服务器尚未配置身份验证器，可以直接登录。</value></data>
     <data name="Enter your code." xml:space="preserve"><value>请输入验证码。</value></data>
     <data name="Open the authenticator paired with this server and enter its current one-time code." xml:space="preserve"><value>打开与此服务器配对的身份验证器，然后输入当前的一次性验证码。</value></data>
     <data name="That code could not be verified. Check the code and try again." xml:space="preserve"><value>无法验证该验证码。请检查后重试。</value></data>

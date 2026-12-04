@@ -14,7 +14,7 @@ dotnet test Distributish.slnx
 dotnet run --project Distributish --launch-profile http
 ```
 
-打开 `http://localhost:5126/admin` 进入管理页。开发时可使用 `dotnet watch --project Distributish`。未配置管理员 TOTP 和 CI 密钥时，公开页面仍可启动，管理访问关闭。
+打开 `http://localhost:5126/admin` 进入管理页。在 `Development` 环境中，如果未配置管理员 TOTP 密钥，也没有已配对的密钥文件，点击「登录」即可进入。配置密钥后，开发环境也需要验证码。其他环境必须先配置 TOTP 才能通过浏览器登录。开发时可使用 `dotnet watch --project Distributish`。
 
 首次访问时，页面根据浏览器的语言偏好显示英文或简体中文，未匹配时使用英文。点击页首的「简体中文」或「English」可切换当前页面的语言，选择会保存在此浏览器中。登录后，在 `/admin` 的「网站设置」可查看当前使用的数据根目录、SQLite 文件、图标目录和数据保护密钥目录，以及运行环境和认证配置状态。该面板为只读。
 

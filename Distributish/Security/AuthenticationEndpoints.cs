@@ -43,22 +43,23 @@ public static class AuthenticationEndpoints
         }
 
         var form = await context.Request.ReadFormAsync(cancellationToken);
-        var validation = await totpService.ValidateAndConsumeAsync(form["code"], cancellationToken);
-        if (!validation.IsValid)
+        var fingerprint = CredentialFingerprint.DevelopmentWithoutTotp;
+        if (!credentialState.TryGetGeneration(fingerprint, out var credentialGeneration))
         {
-            return Results.Redirect("/admin/login?error=invalid");
-        }
+            var validation = await totpService.ValidateAndConsumeAsync(form["code"], cancellationToken);
+            if (!validation.IsValid || !credentialState.TryGetGeneration(validation.CredentialFingerprint!, out credentialGeneration))
+            {
+                return Results.Redirect("/admin/login?error=invalid");
+            }
 
-        if (!credentialState.TryGetGeneration(validation.CredentialFingerprint!, out var credentialGeneration))
-        {
-            return Results.Redirect("/admin/login?error=invalid");
+            fingerprint = validation.CredentialFingerprint!;
         }
 
         var claims = new[]
         {
             new Claim(ClaimTypes.Name, "admin"),
             new Claim(ClaimTypes.Role, "publisher"),
-            new Claim(SecuritySchemes.CredentialFingerprintClaim, validation.CredentialFingerprint!),
+            new Claim(SecuritySchemes.CredentialFingerprintClaim, fingerprint),
             new Claim(SecuritySchemes.CredentialGenerationClaim, credentialGeneration.ToString("D"))
         };
         var identity = new ClaimsIdentity(claims, SecuritySchemes.AdminCookie);

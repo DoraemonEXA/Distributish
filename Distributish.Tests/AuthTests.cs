@@ -5,6 +5,7 @@ using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Distributish.Security;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 
 namespace Distributish.Tests;
@@ -13,6 +14,51 @@ public sealed partial class AuthTests
 {
     private const string TotpSecret = "JBSWY3DPEHPK3PXP";
     private const string CiKey = "test-ci-key-with-enough-entropy";
+
+    [Fact]
+    public async Task DevelopmentSignInWithoutASecretRequiresAntiforgeryAndIssuesARevocableSession()
+    {
+        using var dataRoot = new TestDataRoot();
+        await using var host = new ManagementHost(dataRoot.Path);
+        using var client = CreateClient(host);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await client.GetAsync("/api/v1/manage/apps")).StatusCode);
+
+        var html = await client.GetStringAsync("/admin/login");
+        Assert.DoesNotContain("name=\"code\"", html);
+        var fields = new Dictionary<string, string> { ["returnUrl"] = "/admin?create=true" };
+        var missingToken = await client.PostAsync("/admin/session", new FormUrlEncodedContent(fields));
+        Assert.Equal(HttpStatusCode.BadRequest, missingToken.StatusCode);
+
+        fields["__RequestVerificationToken"] = WebUtility.HtmlDecode(AntiforgeryTokenRegex().Match(html).Groups[1].Value);
+        var login = await client.PostAsync("/admin/session", new FormUrlEncodedContent(fields));
+        Assert.Equal(HttpStatusCode.Redirect, login.StatusCode);
+        Assert.Equal("/admin?create=true", login.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/admin")).StatusCode);
+
+        host.SetConfiguration("Distributish:AdminTotpSecret", TotpSecret);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/admin")).StatusCode);
+        host.SetConfiguration("Distributish:AdminTotpSecret", null);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/admin")).StatusCode);
+    }
+
+    [Theory]
+    [InlineData("Production", "")]
+    [InlineData("Staging", "")]
+    [InlineData("Development", TotpSecret)]
+    [InlineData("Development", "invalid-key!")]
+    public async Task SignInWithoutCodeIsRejectedWhenOtpIsRequired(string environment, string secret)
+    {
+        using var dataRoot = new TestDataRoot();
+        await using var factory = new ManagementHost(dataRoot.Path, adminTotpSecret: secret);
+        await using var host = factory.WithWebHostBuilder(builder => builder.UseEnvironment(environment));
+        using var client = CreateClient(host);
+        var html = await client.GetStringAsync("/admin/login");
+        Assert.Contains("name=\"code\"", html);
+        var token = WebUtility.HtmlDecode(AntiforgeryTokenRegex().Match(html).Groups[1].Value);
+        var login = await PostLoginAsync(client, token, "");
+        Assert.Equal("/admin/login?error=invalid", login.Headers.Location?.OriginalString);
+        Assert.Equal(HttpStatusCode.Redirect, (await client.GetAsync("/admin")).StatusCode);
+    }
 
     [Fact]
     public async Task ManagementApiRequiresAValidCredential()

@@ -1,25 +1,38 @@
 @page "/admin/login"
+@using Distributish.Security
+@inject TotpCredentialStateService CredentialState
 
 <PageTitle>@T["Admin sign in"] · Distributish</PageTitle>
 
 <section class="auth-card">
-    <h1>@T["Enter your code."]</h1>
-    <p>@T["Open the authenticator paired with this server and enter its current one-time code."]</p>
-
-    @if (Error == "invalid")
+    @{ var requiresCode = !CredentialState.AllowsSignInWithoutCode; }
+    @if (requiresCode)
     {
-        <p class="form-error" role="alert">@T["That code could not be verified. Check the code and try again."]</p>
+        <h1>@T["Enter your code."]</h1>
+        <p>@T["Open the authenticator paired with this server and enter its current one-time code."]</p>
+        @if (Error == "invalid")
+        {
+            <p class="form-error" role="alert">@T["That code could not be verified. Check the code and try again."]</p>
+        }
+    }
+    else
+    {
+        <h1>@T["Admin sign in"]</h1>
+        <p>@T["You can sign in without a code because this development server has no authenticator configured."]</p>
     }
 
     <form method="post" action="/admin/session">
         <AntiforgeryToken />
         <input type="hidden" name="returnUrl" value="@SafeReturnUrl" />
-        <div class="field">
-            <label for="code">@T["Authenticator code"]</label>
-            <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
-                   pattern="[0-9 ]*" maxlength="10" required autofocus aria-describedby="code-help" />
-            <small id="code-help">@T["The code changes automatically. Spaces are ignored."]</small>
-        </div>
+        @if (requiresCode)
+        {
+            <div class="field">
+                <label for="code">@T["Authenticator code"]</label>
+                <input id="code" name="code" inputmode="numeric" autocomplete="one-time-code"
+                       pattern="[0-9 ]*" maxlength="10" required autofocus aria-describedby="code-help" />
+                <small id="code-help">@T["The code changes automatically. Spaces are ignored."]</small>
+            </div>
+        }
         <button class="button button-primary full-button" type="submit">@T["Sign in"]</button>
     </form>
 </section>
