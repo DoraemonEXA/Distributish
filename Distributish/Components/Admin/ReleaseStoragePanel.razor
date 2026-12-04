@@ -1,0 +1,112 @@
+@using Distributish.Storage
+@inject ReleaseStorageSettings Settings
+
+<section id="release-storage" class="panel storage-panel" aria-labelledby="release-storage-title">
+    <h2 id="release-storage-title">@T["Release storage"]</h2>
+    <p>@T["New uploads use the active destination. Existing files and uploads keep their location."]</p>
+    <p><strong>@T["Active destination"]</strong> · @(active?.Bucket ?? T["Local disk"])</p>
+    @if (Feedback is not null && Messages.TryGetValue(Feedback, out var message))
+    {
+        <p class="@(Feedback == "saved" ? "form-success" : "form-error")" role="status">@T[message]</p>
+    }
+    @if (active != null)
+    {
+        <form method="post" action="/admin/storage">
+            <AntiforgeryToken />
+            <button type="submit" name="action" value="local" class="button button-secondary">@T["Use local disk"]</button>
+        </form>
+    }
+    @foreach (var item in destinations)
+    {
+        <details class="destination">
+            <summary>@item.Bucket · @item.Endpoint</summary>
+            <form method="post" action="/admin/storage">
+                <AntiforgeryToken />
+                <input type="hidden" name="id" value="@item.Id" />
+                @if (!item.Active)
+                {
+                    <button type="submit" formnovalidate name="action" value="activate" class="button button-secondary">@T["Test and activate"]</button>
+                }
+                <fieldset>
+                    <legend>@T["Replace credentials"]</legend>
+                    <StorageCredentialFields />
+                    <button type="submit" name="action" value="rotate" class="button button-secondary">@T["Test and save credentials"]</button>
+                </fieldset>
+            </form>
+        </details>
+    }
+
+    <nav class="providers" aria-label="@T["Connect a bucket"]">
+        <strong>@T["Connect a bucket"]</strong>
+        @foreach (var option in Providers)
+        {
+            <a href="@($"/admin?storageProvider={option.Key}#release-storage")"
+               aria-current="@(Provider == option.Key ? "true" : null)">@T[option.Value]</a>
+        }
+    </nav>
+    @if (Provider != null && Providers.ContainsKey(Provider))
+    {
+        <form method="post" action="/admin/storage">
+            <AntiforgeryToken />
+            <input type="hidden" name="provider" value="@Provider" />
+            @if (Provider == "r2")
+            {
+                <p><a href="https://developers.cloudflare.com/r2/api/tokens/" target="_blank" rel="noreferrer">@T["How to create R2 credentials for this bucket"]</a></p>
+            }
+            <div class="two-columns">
+                <div class="field">
+                    <label for="bucket-endpoint">@T[Provider == "r2" ? "Account ID or S3 endpoint" : "S3 endpoint"]</label>
+                    <input id="bucket-endpoint" name="endpoint" required spellcheck="false"
+                           value="@(Provider == "railway" ? "https://t3.storageapi.dev" : null)" />
+                </div>
+                <div class="field">
+                    <label for="bucket-name">@T["Bucket name"]</label>
+                    <input id="bucket-name" name="bucket" required spellcheck="false" />
+                    @if (Provider == "railway")
+                    {
+                        <small>@T["Copy the full bucket name, including its suffix, from Railway’s Credentials tab."]</small>
+                    }
+                </div>
+            </div>
+            @if (Provider == "custom")
+            {
+                <div class="field"><label for="bucket-region">@T["Signing region"]</label>
+                    <input id="bucket-region" name="region" value="us-east-1" required /></div>
+            }
+            <div class="field"><label for="bucket-style">@T["URL style"]</label>
+                <select id="bucket-style" name="style">
+                    <option value="virtual" selected="@(Provider == "railway")">@T["Virtual-hosted"]</option>
+                    <option value="path" selected="@(Provider != "railway")">@T["Path-style"]</option>
+                </select>
+            </div>
+            <StorageCredentialFields />
+            <button type="submit" class="button button-primary" name="action" value="create">@T["Test and activate"]</button>
+        </form>
+    }
+</section>
+
+@code {
+    [SupplyParameterFromQuery(Name = "storageProvider")] public string? Provider { get; set; }
+    [SupplyParameterFromQuery(Name = "storageResult")] public string? Feedback { get; set; }
+    private List<DestinationView> destinations = [];
+    private DestinationView? active;
+    private static readonly Dictionary<string, string> Providers = new()
+    {
+        ["railway"] = "Railway", ["r2"] = "Cloudflare R2", ["custom"] = "Custom S3"
+    };
+    private static readonly Dictionary<string, string> Messages = new()
+    {
+        ["saved"] = "Storage settings saved.",
+        ["fields"] = "Check the bucket name, endpoint, URL style, region, and credentials.",
+        ["credentials"] = "Could not open the saved credentials. Enter a replacement key pair.",
+        ["write"] = "Could not write the test object. Check the endpoint, bucket, credentials, and write permission.",
+        ["read"] = "Could not read and verify the test object. Check object read permission.",
+        ["multipart"] = "Could not check multipart uploads. Grant permission to list multipart uploads in this bucket.",
+        ["delete"] = "Could not remove the test object. Check object delete permission."
+    };
+    protected override async Task OnInitializedAsync()
+    {
+        destinations = await Settings.ListAsync(CancellationToken.None);
+        active = destinations.SingleOrDefault(d => d.Active);
+    }
+}

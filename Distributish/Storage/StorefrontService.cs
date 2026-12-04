@@ -1,10 +1,14 @@
 using Microsoft.EntityFrameworkCore;
+using Distributish.Distribution;
+using Microsoft.Net.Http.Headers;
 
 namespace Distributish.Storage;
 
 public sealed class StorefrontService(
     IDbContextFactory<DistributishDbContext> dbFactory,
     DataRootOptions storage,
+    ReleaseStorageSettings destinations,
+    ILogger<StorefrontService> logger,
     LogoService logos)
 {
     public async Task<IReadOnlyList<StoreAppView>> ListAppsAsync(CancellationToken cancellationToken = default)
@@ -53,7 +57,7 @@ public sealed class StorefrontService(
         return app is null ? null : await logos.GetAsync(appId, app.LogoStorageKey, cancellationToken);
     }
 
-    internal async Task<InstallerDownload?> GetDownloadAsync(Guid artifactId, CancellationToken cancellationToken)
+    internal async Task<IResult?> GetDownloadAsync(Guid artifactId, CancellationToken cancellationToken)
     {
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var artifact = await db.Artifacts.AsNoTracking()
@@ -63,6 +67,8 @@ public sealed class StorefrontService(
             .SingleOrDefaultAsync(cancellationToken);
         if (artifact is null)
             return null;
+        if (artifact.DestinationId.HasValue)
+            return new BucketDownload(artifact, destinations, logger);
 
         FileStream? stream = null;
         try
@@ -76,8 +82,9 @@ public sealed class StorefrontService(
                 FileOptions.Asynchronous | FileOptions.SequentialScan);
             if (stream.Length == artifact.Length)
             {
-                return new InstallerDownload(stream, artifact.FileName, artifact.Sha256,
-                    File.GetLastWriteTimeUtc(stream.SafeFileHandle));
+                return Results.File(stream, "application/octet-stream", artifact.FileName,
+                    lastModified: File.GetLastWriteTimeUtc(stream.SafeFileHandle),
+                    entityTag: new EntityTagHeaderValue($"\"{artifact.Sha256}\""), enableRangeProcessing: true);
             }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
@@ -111,9 +118,3 @@ public sealed class StorefrontService(
         public required ReleaseArtifact Artifact { get; init; }
     }
 }
-
-internal sealed record InstallerDownload(
-    FileStream Content,
-    string FileName,
-    string Sha256,
-    DateTimeOffset LastModified);

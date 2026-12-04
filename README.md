@@ -18,6 +18,26 @@ dotnet run --project Distributish --launch-profile http
 
 首次访问时，页面根据浏览器的语言偏好显示英文或简体中文，未匹配时使用英文。点击页首的「简体中文」或「English」可切换当前页面的语言，选择会保存在此浏览器中。登录后，在 `/admin` 的「网站设置」可查看当前使用的数据根目录、SQLite 文件、图标目录和数据保护密钥目录，以及运行环境和认证配置状态。该面板为只读。
 
+### 在管理页配置发布文件存储
+
+管理员登录后打开 `/admin#release-storage`。默认使用本地磁盘。选择服务商，填入已有私有存储桶的信息和 S3 访问密钥对，再点击「测试并启用」。服务会写入、读取、校验并删除一个临时对象，同时检查分段上传列表权限。测试成功后立即生效。
+
+| 服务商 | 填写方式 |
+| --- | --- |
+| Railway | 从存储桶的 **Credentials** 页复制端点、带后缀的完整桶名和密钥。寻址方式按该页选择，新桶默认使用虚拟主机式，旧桶可能使用路径式。[Railway 存储桶](https://docs.railway.com/storage-buckets) |
+| Cloudflare R2 | 填账户 ID 或完整 S3 端点。区域限制桶使用控制台给出的专属端点。为该桶创建具有对象读写权限的 R2 凭据。[R2 密钥和区域端点](https://developers.cloudflare.com/r2/api/tokens/) |
+| 自定义 S3 | 填 HTTPS 服务端点、桶名、签名区域和寻址方式。开发环境也接受本机回环 HTTP 端点。 |
+
+存储桶凭据需要读取、写入、删除对象和执行分段上传（包括列出和中止分段上传）的权限。服务只清理自己记录的文件，使用独立的 `distributish/<位置 ID>/` 前缀。已有位置可在同一页面更换凭据，也可切回本地磁盘。切换只影响新建上传会话。已上传的安装包、完整资源包和补丁继续使用原位置和下载 URL，请保留旧桶和有效凭据。
+
+部署到 Railway 等平台时，仍需为 `Distributish__DataRoot` 挂载持久卷。SQLite、密钥、Logo、签名清单和进行中的 tus 上传保存在卷中。为同时上传的文件预留临时空间，每个文件最大 4 GiB。校验完成后，服务把文件写入选定位置。下载仍经应用服务器检查发布状态并按需转发 Range 请求。备份应包括本地数据目录、签名私钥和仍被引用的存储桶对象。
+
+要单独验证实际服务商，可使用专用测试桶，通过环境变量传入 `DISTRIBUTISH_TEST_S3_ENDPOINT`、`DISTRIBUTISH_TEST_S3_BUCKET`、`DISTRIBUTISH_TEST_S3_ACCESS_KEY` 和 `DISTRIBUTISH_TEST_S3_SECRET_KEY`。同一前缀下的 `PROVIDER` 取 `railway`、`r2` 或默认的 `custom`，`STYLE` 取 `virtual` 或 `path`，`REGION` 默认 `auto`。运行以下命令可测试分段上传、重启恢复、凭据更换、下载和清理。测试会在专属前缀上传约 16 MiB，成功时回收文件。
+
+```powershell
+dotnet test Distributish.slnx -c Release --filter FullyQualifiedName~S3PackagesSurvive
+```
+
 ### M1 管理认证配置
 
 在仓库根目录运行以下命令，然后用管理员的验证器应用扫描终端里的二维码。
@@ -120,7 +140,7 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 | 环节 | 选型与理由 |
 | --- | --- |
 | 页面和 API | 沿用现有 Web 项目。商店与管理页用 Blazor 静态服务器端渲染，管理页按需增加交互。Minimal API 提供发布和分发接口，与页面复用发布逻辑。通过 `Microsoft.AspNetCore.OpenApi` 生成 OpenAPI 3.1 文档。[ASP.NET Core 10 对 OpenAPI 的支持](https://learn.microsoft.com/en-us/aspnet/core/release-notes/aspnetcore-10.0?view=aspnetcore-10.0#openapi-31-support) |
-| 元数据与文件 | EF Core 10 + SQLite 保存应用、版本、文件关联和发布状态。大文件流式写本地磁盘，数据库只记存储键、长度和 SHA-256。单实例、少量发布写入适合 SQLite，运维只需备份一个数据目录。[SQLite 适用场景](https://www.sqlite.org/whentouse.html) |
+| 元数据与文件 | EF Core 10 + SQLite 保存应用、版本、文件关联和发布状态。发布文件按上传会话选定的位置存入本地磁盘或私有 S3 兼容存储桶，数据库记录位置、存储键、长度和 SHA-256。[SQLite 适用场景](https://www.sqlite.org/whentouse.html) |
 | 断点传输 | 上传采用 tus 1.0，服务端用 tusdotnet 磁盘存储，浏览器用 tus-js-client 直接发 HTTP 请求，绕开 Blazor 交互连接。下载由 ASP.NET Core 文件结果启用 Range，并用强 ETag 标识不可变内容。[tus 协议](https://tus.io/protocols/resumable-upload) · [服务端](https://github.com/tusdotnet/tusdotnet) · [浏览器客户端](https://github.com/tus/tus-js-client) · [Range 支持](https://learn.microsoft.com/en-us/dotnet/api/microsoft.aspnetcore.http.typedresults.physicalfile?view=aspnetcore-10.0) |
 | 管理权限 | 部署时配对管理员的验证器应用。管理员输入其中的动态验证码（TOTP）完成无密码登录，取得固定 12 小时有效的 HttpOnly Cookie。浏览器写操作校验防伪令牌。CI 通过 HTTPS Bearer 头提交独立的高熵发布密钥。两种凭据可独立启用、轮换和停用。重置或停用 TOTP 配对会使已有管理员会话失效。匿名用户只能读取已发布内容。 |
 | 更新协议 | 各框架共用带版本号的 JSON Manifest。CI 或游戏构建工具生成补丁，平台登记格式、起点、终点及目标完整包。客户端只选自己能应用的格式，始终可以下载匹配的完整包。 |

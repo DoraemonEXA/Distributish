@@ -9,6 +9,18 @@ public static class ManagementUiEndpoints
 {
     public static IEndpointRouteBuilder MapManagementUiEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/admin/storage", async (HttpRequest request, ReleaseStorageSettings storage, CancellationToken ct) =>
+        {
+            var form = await request.ReadFormAsync(ct);
+            var feedback = "saved";
+            try { await storage.SaveAsync(form, ct); }
+            catch (StorageSettingsException ex) { feedback = ex.Message; }
+            var provider = form["provider"].ToString();
+            var selection = feedback != "saved" && provider is "railway" or "r2" or "custom"
+                ? $"&storageProvider={provider}" : "";
+            return Results.LocalRedirect($"/admin?storageResult={feedback}{selection}#release-storage");
+        }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
+            .ExcludeFromDescription();
         endpoints.MapPost("/admin/apps/{appId}/releases/{id:guid}/delete", DeleteReleaseAsync)
             .RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
             .ExcludeFromDescription();

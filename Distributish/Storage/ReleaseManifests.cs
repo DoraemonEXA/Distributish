@@ -5,7 +5,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Distributish.Storage;
 
-public sealed class ReleaseManifests(DataRootOptions storage, IConfiguration configuration,
+public sealed class ReleaseManifests(DataRootOptions storage, ReleaseStorageSettings destinations, IConfiguration configuration,
     ILogger<ReleaseManifests> logger)
 {
     private static readonly JsonSerializerOptions ManifestJson = new()
@@ -104,14 +104,14 @@ public sealed class ReleaseManifests(DataRootOptions storage, IConfiguration con
                 if (full == null) continue;
                 try
                 {
-                    if (new FileInfo(storage.GetArtifactPath(full.StorageKey)).Length != full.Length) continue;
+                    if (!await destinations.IsReadyAsync(full, storage, ct)) continue;
                     Persist(key, release, full, null, null);
                     await db.SaveChangesAsync(ct);
                     await transaction.CommitAsync(ct);
                 }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is UnauthorizedAccessException || S3Bucket.IsFailure(ex, ct))
                 {
-                    logger.LogWarning(ex, "Could not sign retained installer {ReleaseId}. Will retry.", id);
+                    logger.LogWarning("Could not sign retained installer {ReleaseId} ({ErrorType}). Will retry.", id, ex.GetType().Name);
                 }
                 finally { db.ChangeTracker.Clear(); }
             }

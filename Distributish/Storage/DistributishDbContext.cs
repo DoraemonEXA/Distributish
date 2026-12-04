@@ -11,6 +11,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
     public DbSet<PublishedInstallerTarget> PublishedInstallerTargets => Set<PublishedInstallerTarget>();
     public DbSet<ReleaseArtifact> Artifacts => Set<ReleaseArtifact>();
     public DbSet<UploadSession> UploadSessions => Set<UploadSession>();
+    public DbSet<StorageDestination> StorageDestinations => Set<StorageDestination>();
     public DbSet<CompatibleInstaller> CompatibleInstallers => Set<CompatibleInstaller>();
     public DbSet<ResourceWatermark> ResourceWatermarks => Set<ResourceWatermark>();
     public DbSet<ResourcePatch> ResourcePatches => Set<ResourcePatch>();
@@ -32,6 +33,12 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<StorageDestination>().HasIndex(item => item.Active)
+            .IsUnique().HasFilter("\"Active\" = 1");
+        modelBuilder.Entity<ReleaseArtifact>().HasOne<StorageDestination>().WithMany()
+            .HasForeignKey(item => item.DestinationId).OnDelete(DeleteBehavior.Restrict);
+        modelBuilder.Entity<UploadSession>().HasOne<StorageDestination>().WithMany()
+            .HasForeignKey(item => item.DestinationId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<ReleaseHistoryEntry>(entity =>
         {
             entity.HasKey(entry => entry.ReleaseId);

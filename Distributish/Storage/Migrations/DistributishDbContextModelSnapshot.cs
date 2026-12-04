@@ -122,6 +122,9 @@ namespace Distributish.Storage.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("DestinationId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("FileName")
                         .IsRequired()
                         .HasMaxLength(255)
@@ -152,6 +155,8 @@ namespace Distributish.Storage.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DestinationId");
 
                     b.HasIndex("ReleaseId");
 
@@ -352,6 +357,47 @@ namespace Distributish.Storage.Migrations
                     b.ToTable("ResourceWatermarks");
                 });
 
+            modelBuilder.Entity("Distributish.Storage.StorageDestination", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("Active")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Bucket")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Endpoint")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("PathStyle")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ProtectedCredentials")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Provider")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Region")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Active")
+                        .IsUnique()
+                        .HasFilter("\"Active\" = 1");
+
+                    b.ToTable("StorageDestinations");
+                });
+
             modelBuilder.Entity("Distributish.Storage.TotpCredentialState", b =>
                 {
                     b.Property<int>("Id")
@@ -399,6 +445,9 @@ namespace Distributish.Storage.Migrations
                     b.Property<string>("DeclaredSha256")
                         .IsRequired()
                         .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("DestinationId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ErrorCode")
@@ -454,6 +503,8 @@ namespace Distributish.Storage.Migrations
 
                     b.HasIndex("ArtifactId")
                         .IsUnique();
+
+                    b.HasIndex("DestinationId");
 
                     b.HasIndex("ReleaseId", "CreatedOrder")
                         .IsUnique();
@@ -517,6 +568,11 @@ namespace Distributish.Storage.Migrations
 
             modelBuilder.Entity("Distributish.Storage.ReleaseArtifact", b =>
                 {
+                    b.HasOne("Distributish.Storage.StorageDestination", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Distributish.Storage.ReleaseDraft", null)
                         .WithMany()
                         .HasForeignKey("ReleaseId")
@@ -554,6 +610,11 @@ namespace Distributish.Storage.Migrations
 
             modelBuilder.Entity("Distributish.Storage.UploadSession", b =>
                 {
+                    b.HasOne("Distributish.Storage.StorageDestination", null)
+                        .WithMany()
+                        .HasForeignKey("DestinationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Distributish.Storage.ReleaseDraft", null)
                         .WithMany()
                         .HasForeignKey("ReleaseId")

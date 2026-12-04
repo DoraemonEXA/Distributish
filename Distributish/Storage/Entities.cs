@@ -59,6 +59,7 @@ public sealed class PublishedInstallerTarget
 
 public sealed class ReleaseArtifact
 {
+    public Guid? DestinationId { get; set; }
     public Guid Id { get; set; }
     public Guid ReleaseId { get; set; }
     public required string SourceUploadSessionId { get; set; }
@@ -72,6 +73,7 @@ public sealed class ReleaseArtifact
 
 public sealed class UploadSession
 {
+    public Guid? DestinationId { get; set; }
     public long? PatchSourceVersion { get; set; }
     public string? PatchSourceSha256 { get; set; }
     public string? PatchFormat { get; set; }
@@ -93,6 +95,18 @@ public sealed class UploadSession
     public int RetryCount { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DateTimeOffset UpdatedAtUtc { get; set; }
+}
+
+public sealed class StorageDestination
+{
+    public Guid Id { get; set; }
+    public required string Provider { get; set; }
+    public required string Endpoint { get; set; }
+    public required string Bucket { get; set; }
+    public required string Region { get; set; }
+    public bool PathStyle { get; set; }
+    public bool Active { get; set; }
+    public required string ProtectedCredentials { get; set; }
 }
 
 public sealed class CompatibleInstaller

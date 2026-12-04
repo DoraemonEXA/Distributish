@@ -126,6 +126,8 @@ public sealed class UploadManagementService(
         var session = new UploadSession
         {
             Id = uploadId,
+            DestinationId = await db.StorageDestinations.Where(item => item.Active)
+                .Select(item => (Guid?)item.Id).SingleOrDefaultAsync(cancellationToken),
             ReleaseId = release.Id,
             ReleaseBuild = release.ResourceVersion ?? release.Build,
             PatchSourceVersion = patch?.SourceVersion,

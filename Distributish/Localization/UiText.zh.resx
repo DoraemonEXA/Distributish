@@ -366,4 +366,33 @@
     <data name="Deleted by an administrator." xml:space="preserve"><value>管理员已删除此版本。</value></data>
     <data name="No recent history." xml:space="preserve"><value>暂无近期记录。</value></data>
     <data name="Review the installer and release details before making them public." xml:space="preserve"><value>请在公开发布前核对安装包和版本信息。</value></data>
+    <data name="Release storage" xml:space="preserve"><value>发布文件存储</value></data>
+    <data name="New uploads use the active destination. Existing files and uploads keep their location." xml:space="preserve"><value>新上传使用当前存储位置。已有文件和进行中的上传继续使用原位置。</value></data>
+    <data name="Active destination" xml:space="preserve"><value>当前存储位置</value></data>
+    <data name="Local disk" xml:space="preserve"><value>本地磁盘</value></data>
+    <data name="Use local disk" xml:space="preserve"><value>使用本地磁盘</value></data>
+    <data name="Test and activate" xml:space="preserve"><value>测试并启用</value></data>
+    <data name="Replace credentials" xml:space="preserve"><value>更换凭据</value></data>
+    <data name="Test and save credentials" xml:space="preserve"><value>测试并保存凭据</value></data>
+    <data name="Connect a bucket" xml:space="preserve"><value>连接存储桶</value></data>
+    <data name="Account ID or S3 endpoint" xml:space="preserve"><value>账户 ID 或 S3 端点</value></data>
+    <data name="S3 endpoint" xml:space="preserve"><value>S3 端点</value></data>
+    <data name="Bucket name" xml:space="preserve"><value>存储桶名称</value></data>
+    <data name="Copy the full bucket name, including its suffix, from Railway’s Credentials tab." xml:space="preserve"><value>从 Railway 的 Credentials 页复制完整的存储桶名称，包含后缀。</value></data>
+    <data name="Signing region" xml:space="preserve"><value>签名区域</value></data>
+    <data name="URL style" xml:space="preserve"><value>URL 寻址方式</value></data>
+    <data name="Virtual-hosted" xml:space="preserve"><value>虚拟主机式</value></data>
+    <data name="Path-style" xml:space="preserve"><value>路径式</value></data>
+    <data name="Custom S3" xml:space="preserve"><value>自定义 S3</value></data>
+    <data name="Storage settings saved." xml:space="preserve"><value>存储设置已保存。</value></data>
+    <data name="Check the bucket name, endpoint, URL style, region, and credentials." xml:space="preserve"><value>请检查存储桶名称、端点、寻址方式、区域和凭据。</value></data>
+    <data name="Could not open the saved credentials. Enter a replacement key pair." xml:space="preserve"><value>无法读取已保存的凭据。请输入新的密钥对。</value></data>
+    <data name="Could not write the test object. Check the endpoint, bucket, credentials, and write permission." xml:space="preserve"><value>无法写入测试对象。请检查端点、存储桶、凭据和写入权限。</value></data>
+    <data name="Could not read and verify the test object. Check object read permission." xml:space="preserve"><value>无法读取并校验测试对象。请检查对象读取权限。</value></data>
+    <data name="Could not check multipart uploads. Grant permission to list multipart uploads in this bucket." xml:space="preserve"><value>无法检查分段上传。请授予列出此存储桶分段上传的权限。</value></data>
+    <data name="Could not remove the test object. Check object delete permission." xml:space="preserve"><value>无法移除测试对象。请检查对象删除权限。</value></data>
+    <data name="Access key ID" xml:space="preserve"><value>访问密钥 ID</value></data>
+    <data name="Secret access key" xml:space="preserve"><value>访问密钥</value></data>
+    <data name="Release storage is unavailable. Retry the request." xml:space="preserve"><value>发布文件存储暂时不可用，请重试。</value></data>
+    <data name="How to create R2 credentials for this bucket" xml:space="preserve"><value>如何为此存储桶创建 R2 凭据</value></data>
 </root>

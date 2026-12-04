@@ -20,11 +20,7 @@ internal static class DistributionEndpoints
             async (Guid id, StorefrontService store, CancellationToken ct) =>
             {
                 var file = await store.GetDownloadAsync(id, ct);
-                return file is null ? Results.NotFound()
-                    : Results.File(file.Content, "application/octet-stream", file.FileName,
-                        lastModified: file.LastModified,
-                        entityTag: new EntityTagHeaderValue($"\"{file.Sha256}\""),
-                        enableRangeProcessing: true);
+                return file ?? Results.NotFound();
             });
     }
 }

@@ -67,6 +67,13 @@ else
 }
 
 <AdminSiteSettings />
+<AuthorizeView Context="auth">
+    @if (auth.User.Identities.Any(identity => identity.IsAuthenticated &&
+        identity.AuthenticationType == Distributish.Security.SecuritySchemes.AdminCookie))
+    {
+        <ReleaseStoragePanel />
+    }
+</AuthorizeView>
 
 @code {
     private IReadOnlyList<AppView> apps = [];

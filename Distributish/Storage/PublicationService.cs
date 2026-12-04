@@ -8,6 +8,7 @@ public sealed class PublicationService(
     UploadManagementService uploadManagement,
     ReleaseManifests manifests,
     DataRootOptions options,
+    ReleaseStorageSettings destinations,
     TimeProvider timeProvider)
 {
     private const int ReleasesPerChannel = 5;
@@ -20,6 +21,18 @@ public sealed class PublicationService(
         await ExpireActiveUploadAsync(releaseId, cancellationToken);
 
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        // A slow bucket must not hold SQLite's writer lock. The transaction below
+        // rechecks the revision and every artifact ID before committing publication.
+        var candidates = await db.Artifacts.AsNoTracking().Where(a => a.ReleaseId == releaseId && a.IsAvailable
+            && db.Releases.Any(r => r.Id == releaseId && r.PublishedAtUtc == null && !r.IsDiscarded
+                && r.Revision == expectedRevision && r.ActiveUploadSessionId == null
+                && (r.CurrentArtifactId == a.Id || db.ResourcePatches.Any(p => p.ReleaseId == r.Id && p.ArtifactId == a.Id))))
+            .ToListAsync(cancellationToken);
+        var ready = new HashSet<Guid>();
+        foreach (var candidate in candidates)
+        {
+            if (await FileIsReadyAsync(candidate, cancellationToken)) ready.Add(candidate.Id);
+        }
         await db.Database.OpenConnectionAsync(cancellationToken);
 
         SqliteTransaction transaction;
@@ -68,12 +81,12 @@ public sealed class PublicationService(
             }
 
             var artifact = await LoadCurrentArtifactAsync(db, release, cancellationToken);
-            if (!FileIsReady(artifact))
+            if (!ready.Contains(artifact.Id))
                 throw UnavailableFile(release);
 
             if (release.ResourceVersion is long version)
             {
-                await SignResourceAsync(db, release, artifact, version, cancellationToken);
+                await SignResourceAsync(db, release, artifact, version, ready, cancellationToken);
             }
             else
             {
@@ -103,7 +116,7 @@ public sealed class PublicationService(
     }
 
     private async Task SignResourceAsync(DistributishDbContext db, ReleaseDraft release, ReleaseArtifact full,
-        long version, CancellationToken cancellationToken)
+        long version, HashSet<Guid> ready, CancellationToken cancellationToken)
     {
         var installers = await db.CompatibleInstallers.Where(i => i.ResourceReleaseId == release.Id)
             .OrderBy(i => i.Build).ToListAsync(cancellationToken);
@@ -139,7 +152,7 @@ public sealed class PublicationService(
         {
             var patch = row.Patch;
             if (patch.SourceVersion <= 0 || patch.SourceVersion >= version ||
-                row.File is not { IsAvailable: true } file || file.ReleaseId != release.Id || !FileIsReady(file))
+                row.File is not { IsAvailable: true } file || file.ReleaseId != release.Id || !ready.Contains(file.Id))
                 throw new ManagementConflictException("A patch is unavailable or has an invalid source version.",
                     currentRevision: release.Revision);
             patches.Add(new PatchView(new PatchSource(patch.SourceVersion, patch.SourceSha256, patch.Format),
@@ -148,10 +161,11 @@ public sealed class PublicationService(
         manifests.Sign(release, full, installers, patches);
     }
 
-    private bool FileIsReady(ReleaseArtifact artifact)
+    private async Task<bool> FileIsReadyAsync(ReleaseArtifact artifact, CancellationToken ct)
     {
-        var file = new FileInfo(options.GetArtifactPath(artifact.StorageKey));
-        return file.Exists && file.Length == artifact.Length;
+        try { return await destinations.IsReadyAsync(artifact, options, ct); }
+        catch (Exception ex) when (S3Bucket.IsFailure(ex, ct))
+        { throw new ManagementConflictException("Release storage is unavailable. Retry the request."); }
     }
 
     private static ManagementConflictException UnavailableFile(ReleaseDraft release) => new(

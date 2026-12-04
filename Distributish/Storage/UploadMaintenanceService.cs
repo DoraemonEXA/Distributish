@@ -8,6 +8,7 @@ public sealed class UploadMaintenanceService(
     IDbContextFactory<DistributishDbContext> dbFactory,
     IUploadContentStore contentStore,
     DataRootOptions options,
+    ReleaseStorageSettings destinations,
     TimeProvider timeProvider,
     UploadOperationLeases operationLeases,
     ReleaseManifests manifests,
@@ -171,10 +172,10 @@ public sealed class UploadMaintenanceService(
             catch (Exception exception) when (exception is IOException
                 or UnauthorizedAccessException
                 or SqliteException
-                or DbUpdateException)
+                or DbUpdateException || S3Bucket.IsFailure(exception, cancellationToken))
             {
-                logger.LogWarning(exception, "Upload {UploadId} will be retried.", id);
-                await MarkForRetryAsync(id, exception, cancellationToken);
+                logger.LogWarning("Upload {UploadId} will be retried ({ErrorType}).", id, exception.GetType().Name);
+                await MarkForRetryAsync(id, new IOException("Storage is unavailable. The upload will be retried."), cancellationToken);
             }
         }
         return deferred;
@@ -216,8 +217,11 @@ public sealed class UploadMaintenanceService(
             }
         }
 
+        using var bucket = session.DestinationId is Guid destinationId
+            ? await destinations.OpenAsync(destinationId, cancellationToken) : null;
         var finalPath = options.GetArtifactPath(storageKey!);
-        if (!File.Exists(finalPath))
+        var existingObject = bucket == null ? null : await bucket.HeadAsync(storageKey!, cancellationToken, reservedKey: true);
+        if (bucket == null ? !File.Exists(finalPath) : existingObject == null)
         {
             var contentPath = await contentStore.GetContentPathAsync(id, cancellationToken)
                 ?? throw new IOException($"Upload content '{id}' is missing.");
@@ -236,9 +240,16 @@ public sealed class UploadMaintenanceService(
                 await MarkFailedAsync(id, "checksumMismatch", "Received bytes do not match the declared length and SHA-256.", cancellationToken);
                 return;
             }
-            File.Move(contentPath, finalPath);
+            if (bucket == null)
+                File.Move(contentPath, finalPath);
+            else
+            {
+                await bucket.StoreAsync(storageKey!, contentPath, result.Length, result.Sha256, cancellationToken);
+                if (!S3Bucket.Matches(await bucket.HeadAsync(storageKey!, cancellationToken), result.Length, result.Sha256))
+                    throw new IOException("The stored object's length or digest could not be confirmed.");
+            }
         }
-        else
+        else if (bucket == null)
         {
             var result = await HashFileAsync(finalPath, cancellationToken);
             if (result.Length != session.DeclaredLength
@@ -248,6 +259,11 @@ public sealed class UploadMaintenanceService(
                 await MarkFailedAsync(id, "checksumMismatch", "Received bytes do not match the declared length and SHA-256.", cancellationToken);
                 return;
             }
+        }
+        else if (!S3Bucket.Matches(existingObject, session.DeclaredLength, session.DeclaredSha256))
+        {
+            await MarkFailedAsync(id, "checksumMismatch", "Stored bytes do not match the verified upload.", cancellationToken);
+            return;
         }
 
         await AttachAsync(id, storageKey!, cancellationToken);
@@ -291,6 +307,7 @@ public sealed class UploadMaintenanceService(
                 Id = Guid.NewGuid(),
                 ReleaseId = release.Id,
                 SourceUploadSessionId = id,
+                DestinationId = session.DestinationId,
                 StorageKey = storageKey,
                 FileName = session.FileName,
                 Length = session.DeclaredLength,
@@ -392,24 +409,26 @@ public sealed class UploadMaintenanceService(
             {
                 await PurgeRetiredReleaseAsync(db, releaseId, cancellationToken);
             }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or SqliteException)
+            catch (Exception exception) when (exception is UnauthorizedAccessException or SqliteException
+                || S3Bucket.IsFailure(exception, cancellationToken))
             {
-                logger.LogWarning(exception, "Could not clean up retired release {ReleaseId}. Will retry.", releaseId);
+                logger.LogWarning("Could not clean up retired release {ReleaseId}. Will retry.", releaseId);
             }
         }
 
         // A crash can leave tus files after disk creation but before ContentCreated is persisted,
         // so terminal rows with a false flag must remain part of the periodic sweep.
-        var terminalIds = await db.UploadSessions.AsNoTracking()
+        var terminalUploads = await db.UploadSessions.AsNoTracking()
             .Where(item => item.Status == UploadStatuses.Cancelled
                 || item.Status == UploadStatuses.Expired
                 || item.Status == UploadStatuses.Failed
                 || item.Status == UploadStatuses.Ready)
             .Where(item => !retired.Any(release => release.Id == item.ReleaseId))
-            .Select(item => item.Id)
+            .Select(u => new { u.Id, u.ArtifactId, u.DestinationId, u.FinalStorageKey, u.DeclaredLength })
             .ToListAsync(cancellationToken);
-        foreach (var id in terminalIds)
+        foreach (var upload in terminalUploads)
         {
+            var id = upload.Id;
             await using var operationLease = operationLeases.TryAcquire(id);
             if (operationLease is null)
             {
@@ -417,6 +436,17 @@ public sealed class UploadMaintenanceService(
             }
             await contentStore.DeleteAsync(id, cancellationToken);
             await MarkContentCleanedAsync(id, cancellationToken);
+            if (upload.ArtifactId == null && upload.FinalStorageKey != null && upload.DestinationId.HasValue)
+            {
+                try
+                {
+                    await DeleteStoredAsync(upload.DestinationId, upload.FinalStorageKey, upload.DeclaredLength, cancellationToken);
+                    await db.UploadSessions.Where(u => u.Id == id)
+                        .ExecuteUpdateAsync(s => s.SetProperty(u => u.FinalStorageKey, (string?)null), cancellationToken);
+                }
+                catch (Exception ex) when (S3Bucket.IsFailure(ex, cancellationToken))
+                { logger.LogWarning("Could not clean up upload {UploadId}. Will retry.", id); }
+            }
         }
 
         var currentArtifactIds = await db.Releases.AsNoTracking()
@@ -441,8 +471,13 @@ public sealed class UploadMaintenanceService(
             .ToListAsync(cancellationToken);
         foreach (var artifact in orphanArtifacts)
         {
-            TryDeleteArtifact(artifact.StorageKey);
-            artifact.IsAvailable = false;
+            try
+            {
+                await DeleteStoredAsync(artifact.DestinationId, artifact.StorageKey, artifact.Length, cancellationToken);
+                artifact.IsAvailable = false;
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException || S3Bucket.IsFailure(ex, cancellationToken))
+            { logger.LogWarning("Could not clean up artifact {ArtifactId}. Will retry.", artifact.Id); }
         }
         await db.SaveChangesAsync(cancellationToken);
         foreach (var file in Directory.EnumerateFiles(options.ArtifactsPath, "*.bin"))
@@ -477,12 +512,13 @@ public sealed class UploadMaintenanceService(
 
         // Retirement is already committed. Keep the storage keys until every delete succeeds
         // so an interrupted sweep can retry even a partially cleaned release.
-        var storageKeys = await artifacts.Select(artifact => artifact.StorageKey)
-            .Union(uploads.Where(upload => upload.FinalStorageKey != null).Select(upload => upload.FinalStorageKey!))
+        var storageKeys = await artifacts.Select(a => new { a.DestinationId, a.StorageKey, a.Length })
+            .Union(uploads.Where(u => u.FinalStorageKey != null)
+                .Select(u => new { u.DestinationId, StorageKey = u.FinalStorageKey!, Length = u.DeclaredLength }))
             .ToListAsync(cancellationToken);
         foreach (var storageKey in storageKeys)
         {
-            File.Delete(options.GetArtifactPath(storageKey));
+            await DeleteStoredAsync(storageKey.DestinationId, storageKey.StorageKey, storageKey.Length, cancellationToken);
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -547,6 +583,18 @@ public sealed class UploadMaintenanceService(
         catch (UnauthorizedAccessException)
         {
         }
+    }
+
+    private async Task DeleteStoredAsync(Guid? destinationId, string storageKey, long length, CancellationToken ct)
+    {
+        if (destinationId == null)
+        {
+            File.Delete(options.GetArtifactPath(storageKey));
+            return;
+        }
+        using var bucket = await destinations.OpenAsync(destinationId.Value, ct);
+        if (length > S3Bucket.PartSize) await bucket.AbortPartsAsync(storageKey, ct);
+        await bucket.DeleteAsync(storageKey, ct);
     }
 }
 
