@@ -42,6 +42,10 @@ namespace Distributish.Storage.Migrations
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Description")
+                        .HasMaxLength(2000)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DisplayName")
                         .IsRequired()
                         .HasMaxLength(160)
@@ -54,6 +58,9 @@ namespace Distributish.Storage.Migrations
 
                     b.Property<string>("LogoStorageKey")
                         .HasMaxLength(100)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ProjectLinks")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("Revision")
@@ -208,6 +215,10 @@ namespace Distributish.Storage.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("ExternalUrl")
+                        .HasMaxLength(2048)
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsDiscarded")
                         .HasColumnType("INTEGER");
 
@@ -355,6 +366,36 @@ namespace Distributish.Storage.Migrations
                     b.HasKey("InstallerReleaseId", "RuntimeVersion");
 
                     b.ToTable("ResourceWatermarks");
+                });
+
+            modelBuilder.Entity("Distributish.Storage.SiteBranding", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("LogoStorageKey")
+                        .HasColumnType("TEXT");
+
+                    b.Property<long>("Revision")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("SiteSettings");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Revision = 1L,
+                            Title = "Distributish"
+                        });
                 });
 
             modelBuilder.Entity("Distributish.Storage.StorageDestination", b =>

@@ -625,7 +625,8 @@ public sealed class UploadManagementService(
             release.RuntimeVersion,
             release.ResourceVersion == null ? null : await db.CompatibleInstallers.AsNoTracking()
                 .Where(i => i.ResourceReleaseId == release.Id).OrderBy(i => i.Build).ToListAsync(cancellationToken),
-            release.ResourceVersion == null ? null : await GetPatchesAsync(db, release.Id, cancellationToken));
+            release.ResourceVersion == null ? null : await GetPatchesAsync(db, release.Id, cancellationToken),
+            release.ExternalUrl);
     }
 
     internal static Task<List<PatchView>> GetPatchesAsync(DistributishDbContext db, Guid id, CancellationToken ct) =>

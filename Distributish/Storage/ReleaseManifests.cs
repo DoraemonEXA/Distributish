@@ -92,7 +92,7 @@ public sealed class ReleaseManifests(DataRootOptions storage, ReleaseStorageSett
         if (key != null)
         {
             var legacyIds = await db.Releases.AsNoTracking().Where(r => !r.IsDiscarded && r.PublishedAtUtc != null
-                && r.ResourceVersion == null && r.ManifestKey == null).Select(r => r.Id).ToListAsync(ct);
+                && r.ResourceVersion == null && r.CurrentArtifactId != null && r.ManifestKey == null).Select(r => r.Id).ToListAsync(ct);
             foreach (var id in legacyIds)
             {
                 await using var transaction = await db.Database.BeginTransactionAsync(ct);

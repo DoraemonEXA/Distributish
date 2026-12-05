@@ -2,7 +2,7 @@
 @using Distributish.Security
 @inject TotpCredentialStateService CredentialState
 
-<PageTitle>@T["Admin sign in"] · Distributish</PageTitle>
+<SitePageTitle>@T["Admin sign in"]</SitePageTitle>
 
 <section class="auth-card">
     @{ var requiresCode = !CredentialState.AllowsSignInWithoutCode; }

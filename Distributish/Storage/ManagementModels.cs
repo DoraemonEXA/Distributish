@@ -1,7 +1,9 @@
 namespace Distributish.Storage;
 
-public sealed record CreateAppRequest(string Id, string DisplayName, bool IsPublicInStore = false);
-public sealed record UpdateAppRequest(string DisplayName, long ExpectedRevision, bool? IsPublicInStore = null);
+public sealed record CreateAppRequest(string Id, string DisplayName, bool IsPublicInStore = false,
+    string? Description = null, string[]? ProjectLinks = null);
+public sealed record UpdateAppRequest(string DisplayName, long ExpectedRevision, bool? IsPublicInStore = null,
+    string? Description = null, string[]? ProjectLinks = null);
 public sealed record CreateChannelRequest(string Id);
 public sealed record CreateDraftRequest(
     string AppId,
@@ -10,12 +12,14 @@ public sealed record CreateDraftRequest(
     string Architecture,
     string DisplayVersion,
     long Build,
-    string? ReleaseNotes = null);
+    string? ReleaseNotes = null,
+    string? ExternalUrl = null);
 public sealed record UpdateDraftRequest(
     string DisplayVersion,
     long Build,
     string? ReleaseNotes,
-    long ExpectedRevision);
+    long ExpectedRevision,
+    string? ExternalUrl = null);
 public sealed record CreateUploadRequest(
     string FileName,
     long Length,
@@ -39,7 +43,9 @@ public sealed record AppView(
     long Revision,
     string LogoUrl,
     IReadOnlyList<string> Channels,
-    bool IsPublicInStore);
+    bool IsPublicInStore,
+    string? Description,
+    IReadOnlyList<string> ProjectLinks);
 public sealed record DraftView(
     Guid Id,
     string AppId,
@@ -56,7 +62,8 @@ public sealed record DraftView(
     long? ResourceVersion = null,
     string? RuntimeVersion = null,
     IReadOnlyList<CompatibleInstaller>? CompatibleInstallers = null,
-    IReadOnlyList<PatchView>? Patches = null);
+    IReadOnlyList<PatchView>? Patches = null,
+    string? ExternalUrl = null);
 public sealed record ArtifactView(
     Guid Id,
     string FileName,

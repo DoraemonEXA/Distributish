@@ -55,7 +55,8 @@ public sealed class PublicationService(
 
             if (release.PublishedAtUtc is not null)
             {
-                var publishedArtifact = await LoadCurrentArtifactAsync(db, release, cancellationToken);
+                var publishedArtifact = release.CurrentArtifactId == null ? null :
+                    await LoadCurrentArtifactAsync(db, release, cancellationToken);
                 transaction.Commit();
                 return PublishedReleaseView.From(release, publishedArtifact);
             }
@@ -73,25 +74,25 @@ public sealed class PublicationService(
                     "Cancel or wait for the active upload before publishing this release.",
                     currentRevision: release.Revision);
             }
-            if (release.CurrentArtifactId is null)
+            if (release.CurrentArtifactId is null && (release.ResourceVersion != null || release.ExternalUrl == null))
             {
                 throw new ManagementConflictException(
-                    release.ResourceVersion == null ? "The release does not have a ready installer." : "The release does not have a ready resource pack.",
+                    release.ResourceVersion == null ? "Upload an installer or save an external download link before publishing." : "The release does not have a ready resource pack.",
                     currentRevision: release.Revision);
             }
 
-            var artifact = await LoadCurrentArtifactAsync(db, release, cancellationToken);
-            if (!ready.Contains(artifact.Id))
+            var artifact = release.CurrentArtifactId == null ? null : await LoadCurrentArtifactAsync(db, release, cancellationToken);
+            if (artifact != null && !ready.Contains(artifact.Id))
                 throw UnavailableFile(release);
 
             if (release.ResourceVersion is long version)
             {
-                await SignResourceAsync(db, release, artifact, version, ready, cancellationToken);
+                await SignResourceAsync(db, release, artifact!, version, ready, cancellationToken);
             }
             else
             {
                 await AdvanceInstallerBuildAsync(db, release, cancellationToken);
-                manifests.Sign(release, artifact, null, null);
+                if (artifact != null) manifests.Sign(release, artifact, null, null);
             }
 
             var publications = db.Releases.Where(item => item.AppId == release.AppId

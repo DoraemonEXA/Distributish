@@ -1,12 +1,20 @@
 @inherits LayoutComponentBase
 @using Microsoft.AspNetCore.Diagnostics
+@using Distributish.Storage
 @using Microsoft.AspNetCore.Http.Extensions
 
 <div class="site-shell">
     <header class="site-header">
-        <a class="brand" href="/" aria-label="@T["Distributish home"]">
-            <span class="brand-mark" aria-hidden="true">d</span>
-            <span>Distributish</span>
+        <a class="brand" href="/" aria-label="@T["{0} home", Branding.Title]">
+            @if (Branding.LogoStorageKey != null)
+            {
+                <img class="brand-logo" src="@($"/api/v1/site/logo?v={Branding.Revision}")" alt="" />
+            }
+            else
+            {
+                <span class="brand-mark" aria-hidden="true">d</span>
+            }
+            <span>@Branding.Title</span>
         </a>
         <nav aria-label="@T["Primary navigation"]">
             <a href="/">@T["Home"]</a>
@@ -41,6 +49,7 @@
 </div>
 
 @code {
+    [CascadingParameter] private SiteBranding Branding { get; set; } = default!;
     [CascadingParameter] private HttpContext HttpContext { get; set; } = default!;
 
     private string ReturnUrl => HttpContext.Features.Get<IStatusCodeReExecuteFeature>() is { } original

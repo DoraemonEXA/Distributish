@@ -72,9 +72,11 @@ internal static class ManagementApi
             publications.PublishAsync(id, request.ExpectedRevision, ct))
             .Produces<PublishedReleaseView>().ProducesProblem(404).ProducesProblem(409)
             .WithDescription("""
-                Publish the ready installer using the draft revision you reviewed, for example {"expectedRevision":7}.
+                Publish the reviewed draft revision, for example {"expectedRevision":7}.
+                An app build needs an uploaded installer or an externalUrl for storefront downloads.
+                Only uploaded packages are included in signed automatic updates.
                 A repeated publish returns the original release and download URLs.
-                A conflicting revision, active upload, missing installer, or non-increasing build returns 409.
+                A conflicting revision, active upload, missing download source, or non-increasing build returns 409.
                 """);
         group.MapPut("/drafts/{id:guid}", (Guid id, UpdateDraftRequest request, ReleaseManagementService releases, CancellationToken ct) =>
             releases.UpdateDraftAsync(id, request, ct)).ProducesProblem(409);

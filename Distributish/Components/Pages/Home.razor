@@ -3,7 +3,7 @@
 @inject IWebHostEnvironment Environment
 @inject StorefrontService Storefront
 
-<PageTitle>@T["Application store"] · Distributish</PageTitle>
+<SitePageTitle>@T["Application store"]</SitePageTitle>
 
 <header class="store-hero">
     <div>
@@ -42,6 +42,7 @@ else
                     </a>
                     <a class="text-link" href="/apps/@Uri.EscapeDataString(app.Id)">@T["All releases"] <span aria-hidden="true">→</span></a>
                 </header>
+                @if (!string.IsNullOrEmpty(app.Description)) { <p class="project-summary">@app.Description</p> }
                 <div class="store-release-list">
                     @foreach (var release in app.Releases)
                     {

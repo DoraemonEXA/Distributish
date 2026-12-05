@@ -6,6 +6,9 @@
     color: var(--muted);
 }
 
+#site-branding { max-width: 36rem; margin-block: 1rem 2rem; }
+#site-branding input[type="checkbox"] { width: auto; }
+
 .site-settings h3 {
     margin: 1.75rem 0 .65rem;
     font-size: 1rem;

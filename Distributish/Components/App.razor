@@ -5,6 +5,14 @@
     <meta charset="utf-8"/>
     <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
     <base href="/"/>
+    @if (Branding.LogoStorageKey != null)
+    {
+        <link rel="icon" type="image/png" href="@($"/api/v1/site/logo?v={Branding.Revision}")" />
+    }
+    else
+    {
+        <link rel="icon" href="/favicon.ico" />
+    }
     <ResourcePreloader/>
     <link rel="stylesheet" href="@Assets["app.css"]"/>
     <link rel="stylesheet" href="@Assets["Distributish.styles.css"]"/>
@@ -13,7 +21,7 @@
 </head>
 
 <body>
-<Routes/>
+<CascadingValue Value="Branding"><Routes/></CascadingValue>
 <ReconnectModal/>
 <script id="admin-draft-module"
         type="module"
@@ -24,3 +32,10 @@
 </body>
 
 </html>
+
+@using Distributish.Storage
+@inject SiteBrandingService BrandingService
+@code {
+    private SiteBranding Branding { get; set; } = new();
+    protected override async Task OnInitializedAsync() => Branding = await BrandingService.ReadAsync();
+}

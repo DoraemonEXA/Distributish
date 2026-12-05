@@ -75,7 +75,7 @@ public sealed class LogoTests : IDisposable
         return (await response.Content.ReadFromJsonAsync<T>())!;
     }
 
-    private static byte[] CreatePng(int width, int height, int exactLength)
+    internal static byte[] CreatePng(int width, int height, int exactLength)
     {
         using var png = new MemoryStream();
         png.Write([137, 80, 78, 71, 13, 10, 26, 10]);

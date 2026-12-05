@@ -139,6 +139,7 @@
     <data name="Choose a storefront visibility." xml:space="preserve"><value>请选择商店可见性。</value></data>
     <data name="Application logo" xml:space="preserve"><value>应用图标</value></data>
     <data name="PNG, up to 2 MiB and 2048 × 2048." xml:space="preserve"><value>PNG 格式，最大 2 MiB、2048 × 2048。</value></data>
+    <data name="PNG, up to 2 MiB and {0} × {0} pixels." xml:space="preserve"><value>PNG 格式，最大 2 MiB，宽高各不超过 {0} 像素。</value></data>
     <data name="Upload logo" xml:space="preserve"><value>上传图标</value></data>
     <data name="Channels" xml:space="preserve"><value>渠道</value></data>
     <data name="New channel ID" xml:space="preserve"><value>新渠道 ID</value></data>
@@ -415,4 +416,24 @@
   <data name="Could not read the bucket CORS rules. Check that the provider supports the CORS API and the credentials have s3:GetBucketCORS permission." xml:space="preserve"><value>无法读取存储桶的 CORS 规则。请确认服务商支持 CORS API，并且凭据具有 s3:GetBucketCORS 权限。</value></data>
   <data name="Could not save the bucket CORS rules. Check the provider’s CORS settings and s3:PutBucketCORS permission." xml:space="preserve"><value>无法保存存储桶的 CORS 规则。请检查服务商的 CORS 设置及 s3:PutBucketCORS 权限。</value></data>
   <data name="The bucket’s allowed origins changed. Review the current list and save again." xml:space="preserve"><value>存储桶允许的来源已变更。请核对当前列表后再次保存。</value></data>
+  <data name="{0} home" xml:space="preserve"><value>{0} 首页</value></data>
+  <data name="Website title" xml:space="preserve"><value>网站标题</value></data>
+  <data name="Website logo" xml:space="preserve"><value>网站标志</value></data>
+  <data name="Remove website logo" xml:space="preserve"><value>移除网站标志</value></data>
+  <data name="Save website settings" xml:space="preserve"><value>保存网站设置</value></data>
+  <data name="Website settings saved." xml:space="preserve"><value>网站设置已保存。</value></data>
+  <data name="Website settings changed. Review them and try again." xml:space="preserve"><value>网站设置已更新，请核对后重新提交。</value></data>
+  <data name="Website title must contain 1-{0} characters." xml:space="preserve"><value>网站标题长度必须为 1 至 {0} 个字符。</value></data>
+  <data name="Choose a new logo or remove the current logo." xml:space="preserve"><value>请选择上传新标志或移除当前标志中的一项。</value></data>
+  <data name="Up to {0} characters." xml:space="preserve"><value>最多 {0} 个字符。</value></data>
+  <data name="Project description" xml:space="preserve"><value>项目简介</value></data>
+  <data name="Project links" xml:space="preserve"><value>项目链接</value></data>
+  <data name="Enter up to {0} HTTP or HTTPS links, one per line." xml:space="preserve"><value>每行填写一个 HTTP 或 HTTPS 链接，最多 {0} 个。</value></data>
+  <data name="Description must not exceed {0} characters." xml:space="preserve"><value>项目简介最多可填写 {0} 个字符。</value></data>
+  <data name="Enter up to {0} project links." xml:space="preserve"><value>最多可填写 {0} 个项目链接。</value></data>
+  <data name="Enter an absolute HTTP or HTTPS link." xml:space="preserve"><value>请输入完整的 HTTP 或 HTTPS 链接。</value></data>
+  <data name="External download link" xml:space="preserve"><value>外部下载链接</value></data>
+  <data name="Download from {0}" xml:space="preserve"><value>前往 {0} 下载</value></data>
+  <data name="Link to a hosted file or release page. An external link alone can be published to the storefront." xml:space="preserve"><value>填入外部文件或发布页面的链接。仅填写链接也可发布到商店。</value></data>
+  <data name="Upload an installer or save an external download link before publishing." xml:space="preserve"><value>发布前请上传安装包，或填写并保存外部下载链接。</value></data>
 </root>

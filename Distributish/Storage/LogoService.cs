@@ -10,7 +10,10 @@ public sealed class LogoService(DataRootOptions options)
     public const int MaxLogoBytes = 2 * 1024 * 1024;
     public const int MaxLogoDimension = 2048;
 
-    public async Task<string> SaveValidatedPngAsync(Stream input, CancellationToken cancellationToken = default)
+    public Task<string> SaveValidatedPngAsync(Stream input, CancellationToken cancellationToken = default) =>
+        SaveValidatedPngAsync(input, MaxLogoDimension, cancellationToken);
+
+    internal async Task<string> SaveValidatedPngAsync(Stream input, int maxDimension, CancellationToken cancellationToken)
     {
         await using var buffer = new MemoryStream();
         await CopyBoundedAsync(input, buffer, MaxLogoBytes, cancellationToken);
@@ -23,11 +26,11 @@ public sealed class LogoService(DataRootOptions options)
             var png = ValidatePngContainer(buffer.GetBuffer().AsSpan(0, checked((int)buffer.Length)));
             width = png.Width;
             height = png.Height;
-            if (width is < 1 or > MaxLogoDimension || height is < 1 or > MaxLogoDimension)
+            if (width < 1 || width > maxDimension || height < 1 || height > maxDimension)
             {
                 throw new ManagementValidationException(
                     "Logo dimensions must be between 1 and {0} pixels.",
-                    MaxLogoDimension);
+                    maxDimension);
             }
 
             _ = checked(width * height * 4);

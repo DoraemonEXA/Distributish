@@ -27,10 +27,10 @@ internal static class ManagementFeedback
         _ => "upload-failed"
     };
 
-    public static string LocalizeLogoError(UiText text, string code) => code switch
+    public static string LocalizeLogoError(UiText text, string code, int maxDimension = LogoService.MaxLogoDimension) => code switch
     {
         "app-changed" => text["The app changed before the logo was saved."],
-        "dimensions" => text["Logo dimensions must be between 1 and {0} pixels.", LogoService.MaxLogoDimension],
+        "dimensions" => text["Logo dimensions must be between 1 and {0} pixels.", maxDimension],
         "invalid-png" => text["Logo must be a valid PNG image."],
         "too-large" => text["Logo must not exceed {0} bytes.", LogoService.MaxLogoBytes],
         _ => text["The logo could not be uploaded. Try another PNG file."]

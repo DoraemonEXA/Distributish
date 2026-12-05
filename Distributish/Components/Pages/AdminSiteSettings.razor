@@ -7,6 +7,32 @@
 
 <section class="panel site-settings" aria-labelledby="site-settings-title">
     <h2 id="site-settings-title">@T["Website settings"]</h2>
+    <AuthorizeView>
+        @if (context.User.Identities.Any(i => i.IsAuthenticated && i.AuthenticationType == SecuritySchemes.AdminCookie))
+        {
+            <form id="site-branding" method="post" action="/admin/branding" enctype="multipart/form-data">
+                <AntiforgeryToken />
+                <input type="hidden" name="revision" value="@Branding.Revision" />
+                <div class="field">
+                    <label for="site-title">@T["Website title"]</label>
+                    <input id="site-title" name="title" value="@Branding.Title" maxlength="@SiteBranding.MaxTitleLength" required />
+                    <small>@T["Up to {0} characters.", SiteBranding.MaxTitleLength]</small>
+                </div>
+                <div class="field">
+                    <label for="site-logo">@T["Website logo"]</label>
+                    <input id="site-logo" name="logo" type="file" accept="image/png" />
+                    <small>@T["PNG, up to 2 MiB and {0} × {0} pixels.", SiteBranding.MaxLogoDimension]</small>
+                    @if (Branding.LogoStorageKey != null)
+                    {
+                        <label><input type="checkbox" name="removeLogo" value="true" /> @T["Remove website logo"]</label>
+                    }
+                </div>
+                <button class="button button-secondary" type="submit">@T["Save website settings"]</button>
+                @if (BrandingResult == "saved") { <p class="form-success" role="status">@T["Website settings saved."]</p> }
+                else if (BrandingResult != null) { <p class="form-error" role="alert">@BrandingError</p> }
+            </form>
+        }
+    </AuthorizeView>
     <p class="settings-intro">@T["Effective values used by this running server."]</p>
 
     <h3>@T["Storage"]</h3>
@@ -71,6 +97,15 @@
 </section>
 
 @code {
+    [CascadingParameter] private SiteBranding Branding { get; set; } = default!;
+    [SupplyParameterFromQuery] public string? BrandingResult { get; set; }
+    private string BrandingError => BrandingResult switch
+    {
+        "changed" => T["Website settings changed. Review them and try again."],
+        "choose" => T["Choose a new logo or remove the current logo."],
+        "title" => T["Website title must contain 1-{0} characters.", SiteBranding.MaxTitleLength],
+        _ => ManagementFeedback.LocalizeLogoError(T, BrandingResult!, SiteBranding.MaxLogoDimension)
+    };
     private string Status(string? value) => string.IsNullOrWhiteSpace(value)
         ? T["Not configured"]
         : T["Configured"];

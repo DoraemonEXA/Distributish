@@ -167,6 +167,10 @@ h1:focus { outline: none; }
 .saved-notes { margin-top: .8rem; }
 .saved-notes span { display: block; margin-bottom: .35rem; color: var(--muted); font-size: .8rem; font-weight: 700; }
 .saved-notes pre { max-height: 12rem; overflow: auto; margin: 0; padding: .75rem; white-space: pre-wrap; overflow-wrap: anywhere; border: 1px solid #efcfc5; border-radius: .5rem; background: white; font: inherit; }
+.project-details { margin-block: 1rem 2rem; overflow-wrap: anywhere; }
+.project-details p, .project-summary { white-space: pre-line; overflow-wrap: anywhere; }
+.project-summary { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.publication-review [data-publish-url], a[rel="external"] { overflow-wrap: anywhere; }
 @media (max-width: 800px) {
     .admin-columns, .draft-editor, .two-columns, .three-columns, .release-page-grid, .publication-review { grid-template-columns: minmax(0, 1fr); }
     .field, .field input { min-width: 0; }

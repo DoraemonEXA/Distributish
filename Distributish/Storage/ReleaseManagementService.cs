@@ -44,6 +44,8 @@ public sealed partial class ReleaseManagementService(
         {
             Id = id,
             DisplayName = displayName,
+            Description = ProjectDetails.ValidateDescription(request.Description),
+            ProjectLinks = ProjectDetails.ValidateLinks(request.ProjectLinks),
             IsPublicInStore = request.IsPublicInStore,
             CreatedAtUtc = now,
             UpdatedAtUtc = now,
@@ -78,11 +80,16 @@ public sealed partial class ReleaseManagementService(
     {
         id = NormalizeIdentifier(id, "App ID");
         var displayName = RequireText(request.DisplayName, "Display name", 160);
+        var description = ProjectDetails.ValidateDescription(request.Description);
+        var links = ProjectDetails.ValidateLinks(request.ProjectLinks);
+        var updateLinks = request.ProjectLinks != null;
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
         var updated = await db.Apps
             .Where(app => app.Id == id && app.Revision == request.ExpectedRevision)
             .ExecuteUpdateAsync(setters => setters
                 .SetProperty(app => app.DisplayName, displayName)
+                .SetProperty(app => app.Description, app => request.Description != null ? description : app.Description)
+                .SetProperty(app => app.ProjectLinks, app => updateLinks ? links : app.ProjectLinks)
                 .SetProperty(app => app.IsPublicInStore, app => request.IsPublicInStore ?? app.IsPublicInStore)
                 .SetProperty(app => app.Revision, app => app.Revision + 1)
                 .SetProperty(app => app.UpdatedAtUtc, timeProvider.GetUtcNow()),
@@ -257,6 +264,7 @@ public sealed partial class ReleaseManagementService(
             DisplayVersion = displayVersion,
             Build = request.Build,
             ReleaseNotes = notes,
+            ExternalUrl = ProjectDetails.ValidateUrl(request.ExternalUrl),
             CreatedAtUtc = now,
             UpdatedAtUtc = now
         };
@@ -298,6 +306,7 @@ public sealed partial class ReleaseManagementService(
         ValidateBuild(request.Build);
         var notes = ValidateNotes(request.ReleaseNotes);
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
+        var externalUrl = ProjectDetails.ValidateUrl(request.ExternalUrl);
         var current = await db.Releases.AsNoTracking()
             .SingleOrDefaultAsync(release => release.Id == id && !release.IsDiscarded, cancellationToken)
             ?? throw new ManagementNotFoundException("Release '{0}' was not found.", id);
@@ -334,6 +343,7 @@ public sealed partial class ReleaseManagementService(
                     .SetProperty(release => release.DisplayVersion, displayVersion)
                     .SetProperty(release => release.Build, request.Build)
                     .SetProperty(release => release.ReleaseNotes, notes)
+                    .SetProperty(release => release.ExternalUrl, release => request.ExternalUrl != null ? externalUrl : release.ExternalUrl)
                     .SetProperty(release => release.Revision, release => release.Revision + 1)
                     .SetProperty(release => release.UpdatedAtUtc, timeProvider.GetUtcNow()),
                     cancellationToken);
@@ -487,7 +497,7 @@ public sealed partial class ReleaseManagementService(
         app.Revision,
         $"/api/v1/manage/apps/{Uri.EscapeDataString(app.Id)}/logo",
         app.Channels.Select(channel => channel.Id).OrderBy(id => id).ToArray(),
-        app.IsPublicInStore);
+        app.IsPublicInStore, app.Description, ProjectDetails.SplitLinks(app.ProjectLinks));
 
     private static DraftView ToView(ReleaseDraft release) => new(
         release.Id,
@@ -498,7 +508,7 @@ public sealed partial class ReleaseManagementService(
         release.DisplayVersion,
         release.Build,
         release.ReleaseNotes,
-        release.Revision);
+        release.Revision, ExternalUrl: release.ExternalUrl);
 
     private static string NormalizeIdentifier(string? value, string name)
     {

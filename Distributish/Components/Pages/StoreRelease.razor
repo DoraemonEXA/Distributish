@@ -2,7 +2,7 @@
 @using Distributish.Storage
 @inject StorefrontService Storefront
 
-<PageTitle>@(view?.Release.DisplayVersion ?? T["Release"]) · Distributish</PageTitle>
+<SitePageTitle>@(view?.Release.DisplayVersion ?? T["Release"])</SitePageTitle>
 
 @if (view is null)
 {
@@ -41,13 +41,23 @@ else
         <aside class="panel download-panel">
             <h2>@T["Full installer"]</h2>
             <dl class="release-metadata">
-                <div><dt>@T["File name"]</dt><dd class="file-name">@release.Artifact.FileName</dd></div>
-                <div><dt>@T["File size"]</dt><dd>@T["{0} bytes", release.Artifact.Length.ToString("N0")]</dd></div>
-                <div><dt>SHA-256</dt><dd><code>@release.Artifact.Sha256</code></dd></div>
+                @if (release.Artifact != null)
+                {
+                    <div><dt>@T["File name"]</dt><dd class="file-name">@release.Artifact.FileName</dd></div>
+                    <div><dt>@T["File size"]</dt><dd>@T["{0} bytes", release.Artifact.Length.ToString("N0")]</dd></div>
+                    <div><dt>SHA-256</dt><dd><code>@release.Artifact.Sha256</code></dd></div>
+                }
                 <div><dt>@T["Published"]</dt><dd>@release.PublishedAtUtc.ToLocalTime().ToString("g")</dd></div>
             </dl>
-            <a class="button button-primary full-button" href="@(release.DownloadUrl + "?direct=1")" download>@T["Download {0}", release.Artifact.FileName]</a>
-            <p>@T["This permanent link always downloads these exact bytes."]</p>
+            @if (release.Artifact != null)
+            {
+                <a class="button button-primary full-button" href="@(release.DownloadUrl + "?direct=1")" download>@T["Download {0}", release.Artifact.FileName]</a>
+                <p>@T["This permanent link always downloads these exact bytes."]</p>
+            }
+            @if (release.ExternalUrl != null)
+            {
+                <a class="button @(release.Artifact == null ? "button-primary" : "button-secondary") full-button" href="@release.ExternalUrl" rel="external">@T["Download from {0}", new Uri(release.ExternalUrl).Host]</a>
+            }
         </aside>
     </div>
 }

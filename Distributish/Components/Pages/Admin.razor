@@ -3,7 +3,7 @@
 @using Distributish.Storage
 @inject ReleaseManagementService Releases
 
-<PageTitle>@T["Manage"] · Distributish</PageTitle>
+<SitePageTitle>@T["Manage"]</SitePageTitle>
 
 <header class="page-heading">
     <div>
@@ -30,6 +30,7 @@
                     <InputText id="app-name" @bind-Value="NewApp.DisplayName" placeholder="Demo" />
                 </div>
             </div>
+            <ProjectDetailsFields Prefix="NewApp" Description="@NewApp.Description" Links="@NewApp.Links" />
             <StoreVisibilityField Name="NewApp.IsPublicInStore" IsPublic="@NewApp.IsPublicInStore" />
             @if (createError is not null) { <p class="form-error" role="alert">@createError</p> }
             <button class="button button-primary" type="submit">@T["Create application"]</button>
@@ -99,7 +100,8 @@ else
                 createError = T["Choose a storefront visibility."];
                 return;
             }
-            var created = await Releases.CreateAppAsync(new(NewApp.Id, NewApp.DisplayName, isPublic));
+            var created = await Releases.CreateAppAsync(new(NewApp.Id, NewApp.DisplayName, isPublic,
+                NewApp.Description, ProjectDetails.SplitLinks(NewApp.Links)));
             apps = await Releases.ListAppsAsync();
             Navigation.NavigateTo($"/admin/apps/{Uri.EscapeDataString(created.Id)}");
         }
@@ -115,6 +117,8 @@ else
     {
         public string Id { get; set; } = string.Empty;
         public string DisplayName { get; set; } = string.Empty;
+        public string? Description { get; set; }
+        public string? Links { get; set; }
         public bool? IsPublicInStore { get; set; }
     }
 }

@@ -6,7 +6,7 @@
 @inject StorefrontService Storefront
 @inject NavigationManager Navigation
 
-<PageTitle>@DraftTitle · Distributish</PageTitle>
+<SitePageTitle>@DraftTitle</SitePageTitle>
 
 @if (notFound)
 {
@@ -171,17 +171,21 @@ else
             <div><dt>@T[IsResource ? "Runtime" : "Display version"]</dt><dd data-publish-version>@(IsResource ? draft.RuntimeVersion : draft.DisplayVersion)</dd></div>
             <div><dt>@T[IsResource ? "Resource version" : "Build"]</dt><dd data-publish-build>@(draft.ResourceVersion ?? draft.Build)</dd></div>
             <div class="publication-notes"><dt>@T["Release notes"]</dt><dd data-publish-notes>@(string.IsNullOrWhiteSpace(draft.ReleaseNotes) ? T["No release notes."] : draft.ReleaseNotes)</dd></div>
+            @if (!IsResource)
+            {
+                <div data-publish-external hidden="@(draft.ExternalUrl == null)"><dt>@T["External download link"]</dt><dd data-publish-url>@draft.ExternalUrl</dd></div>
+            }
             <div data-publish-artifact hidden="@(draft.CurrentArtifact is null)">
                 <dt>@T[IsResource ? "Full resource pack" : "Installer"]</dt>
                 <dd><strong data-publish-artifact-name>@draft.CurrentArtifact?.FileName</strong><small><span data-publish-artifact-size>@(draft.CurrentArtifact is null ? "" : T["{0} bytes", draft.CurrentArtifact.Length.ToString("N0")])</span> · <code data-publish-artifact-sha>@draft.CurrentArtifact?.Sha256</code></small></dd>
             </div>
         </dl>
-        <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact is not null)">@T[IsResource ? "Attach a full resource pack before publishing." : "Attach a ready installer before publishing."]</p>
+        <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact != null || draft.ExternalUrl != null)">@T[IsResource ? "Attach a full resource pack before publishing." : "Upload an installer or save an external download link before publishing."]</p>
         <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync" Enhance>
             <input type="hidden" name="Publish.ExpectedRevision" value="@Publish.ExpectedRevision" data-publish-revision />
             <p class="notice" data-publish-upload-notice hidden="@(draft.ActiveUpload is null)">@T["Cancel the active upload or wait for it to finish before publishing."]</p>
             @if (publishError is not null) { <p class="form-error" role="alert">@publishError</p> }
-            <button class="button button-primary" type="submit" data-publish-button disabled="@(draft.CurrentArtifact is null || draft.ActiveUpload is not null || IsResource && draft.CompatibleInstallers?.Count == 0)">@T[IsResource ? "Publish resource {0}" : "Publish build {0}", draft.ResourceVersion ?? draft.Build]</button>
+            <button class="button button-primary" type="submit" data-publish-button disabled="@(draft.CurrentArtifact == null && draft.ExternalUrl == null || draft.ActiveUpload != null || IsResource && draft.CompatibleInstallers?.Count == 0)">@T[IsResource ? "Publish resource {0}" : "Publish build {0}", draft.ResourceVersion ?? draft.Build]</button>
         </EditForm>
     </section>
 
@@ -213,6 +217,14 @@ else
                     <InputTextArea id="notes" @bind-Value="Edit.ReleaseNotes" />
                     <small>@T["Plain text. Line breaks are preserved."]</small>
                 </div>
+                @if (!IsResource)
+                {
+                    <div class="field">
+                        <label for="external-url">@T["External download link"] <span class="optional">@T["optional"]</span></label>
+                        <InputText id="external-url" type="url" maxlength="@ProjectDetails.MaxUrlLength" @bind-Value="Edit.ExternalUrl" />
+                        <small>@T["Link to a hosted file or release page. An external link alone can be published to the storefront."]</small>
+                    </div>
+                }
                 @if (editError is not null) { <p class="form-error" role="alert">@editError</p> }
                 <button class="button button-primary" type="submit">@(currentAfterConflict is null ? T["Save changes"] : T["Save my values over latest"])</button>
             </EditForm>
@@ -290,6 +302,7 @@ else
             Edit.DisplayVersion = draft.DisplayVersion;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
+            Edit.ExternalUrl = draft.ExternalUrl;
             Edit.ExpectedRevision = draft.Revision;
         }
     }
@@ -306,7 +319,7 @@ else
         {
             draft = IsResource
                 ? await Releases.UpdateResourceDraftAsync(DraftId, new(build, Edit.ReleaseNotes, Edit.ExpectedRevision))
-                : await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision));
+                : await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision, Edit.ExternalUrl ?? ""));
             if (IsResource) Navigation.NavigateTo($"/admin/drafts/{DraftId}");
             Edit.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
@@ -350,6 +363,7 @@ else
             Edit.DisplayVersion = draft.DisplayVersion;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
+            Edit.ExternalUrl = draft.ExternalUrl;
             Edit.ExpectedRevision = draft.Revision;
             Publish.ExpectedRevision = draft.Revision;
             discardError = T[IsResource ? "{0} Review the current target and resource version, then confirm again."
@@ -376,6 +390,7 @@ else
             Edit.DisplayVersion = draft.DisplayVersion;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
+            Edit.ExternalUrl = draft.ExternalUrl;
             Edit.ExpectedRevision = draft.Revision;
             publishError = ManagementFeedback.Localize(T, exception);
         }
@@ -410,6 +425,7 @@ else
 
     public sealed class EditDraftModel
     {
+        public string? ExternalUrl { get; set; }
         public string DisplayVersion { get; set; } = string.Empty;
         public long? Build { get; set; }
         public string ReleaseNotes { get; set; } = string.Empty;

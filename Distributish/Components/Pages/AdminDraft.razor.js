@@ -49,6 +49,8 @@ function getReviewControls() {
         publishVersion: document.querySelector("[data-publish-version]"),
         publishBuild: document.querySelector("[data-publish-build]"),
         publishNotes: document.querySelector("[data-publish-notes]"),
+        publishExternal: document.querySelector("[data-publish-external]"),
+        publishUrl: document.querySelector("[data-publish-url]"),
     };
 }
 
@@ -578,19 +580,22 @@ function initialize(container) {
         if (draft && draft.revision < Number(container.dataset.reviewRevision)) return;
         const artifact = draft?.currentArtifact;
         const uploadActive = Boolean(session && isProcessing(session.status));
+        const canDownload = Boolean(artifact || (!isResource && draft?.externalUrl));
         if (draft) {
             if (elements.publishChannel) elements.publishChannel.textContent = draft.channelId;
             if (elements.publishTarget) elements.publishTarget.textContent = draft.platform + " / " + draft.architecture;
             if (elements.publishVersion) elements.publishVersion.textContent = isResource ? draft.runtimeVersion : draft.displayVersion;
             if (elements.publishBuild) elements.publishBuild.textContent = (isResource ? container.dataset.resourceVersion : draft.build);
             if (elements.publishNotes) elements.publishNotes.textContent = draft.releaseNotes || copy("noReleaseNotes");
+            if (elements.publishExternal) elements.publishExternal.hidden = !draft.externalUrl;
+            if (elements.publishUrl) elements.publishUrl.textContent = draft.externalUrl || "";
             if (elements.publishButton) elements.publishButton.textContent = copy("publishBuild", isResource ? container.dataset.resourceVersion : draft.build);
         }
         if (elements.publishArtifact) {
             elements.publishArtifact.hidden = !artifact;
         }
         if (elements.publishNoArtifact) {
-            elements.publishNoArtifact.hidden = Boolean(artifact);
+            elements.publishNoArtifact.hidden = canDownload;
         }
         if (artifact) {
             if (elements.publishArtifactName) elements.publishArtifactName.textContent = artifact.fileName;
@@ -601,7 +606,7 @@ function initialize(container) {
             if (elements.publishArtifactSha) elements.publishArtifactSha.textContent = artifact.sha256;
         }
         if (elements.publishButton) {
-            elements.publishButton.disabled = !artifact || uploadActive || (isResource && !draft?.compatibleInstallers?.length);
+            elements.publishButton.disabled = !canDownload || uploadActive || (isResource && !draft?.compatibleInstallers?.length);
         }
         if (elements.publishUploadNotice) {
             elements.publishUploadNotice.hidden = !uploadActive;

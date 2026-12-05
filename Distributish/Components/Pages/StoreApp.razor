@@ -2,7 +2,7 @@
 @using Distributish.Storage
 @inject StorefrontService Storefront
 
-<PageTitle>@(app?.DisplayName ?? T["Application"]) · Distributish</PageTitle>
+<SitePageTitle>@(app?.DisplayName ?? T["Application"])</SitePageTitle>
 
 @if (app is null)
 {
@@ -24,6 +24,21 @@ else
             <p><code>@app.Id</code> · @T[app.Releases.Count == 1 ? "{0} published release" : "{0} published releases", app.Releases.Count]</p>
         </div>
     </header>
+    @if (!string.IsNullOrEmpty(app.Description) || app.ProjectLinks.Count > 0)
+    {
+        <section class="project-details" aria-label="@T["Application"]">
+            @if (!string.IsNullOrEmpty(app.Description)) { <p>@app.Description</p> }
+            @if (app.ProjectLinks.Count > 0)
+            {
+                <ul aria-label="@T["Project links"]">
+                    @foreach (var link in app.ProjectLinks)
+                    {
+                        <li><a href="@link" rel="external">@link</a></li>
+                    }
+                </ul>
+            }
+        </section>
+    }
 
     <div class="channel-sections">
         @foreach (var channel in Channels)

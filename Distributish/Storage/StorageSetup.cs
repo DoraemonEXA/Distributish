@@ -23,6 +23,7 @@ public static class StorageSetup
             dbOptions.UseSqlite(connectionString);
         });
         services.AddScoped<ReleaseManagementService>();
+        services.AddScoped<SiteBrandingService>();
         services.AddScoped<PublicationService>();
         services.AddSingleton<ReleaseManifests>();
         services.AddScoped<StorefrontService>();

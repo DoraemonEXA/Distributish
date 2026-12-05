@@ -31,7 +31,14 @@
         <p class="release-notes-summary release-notes-empty">@T["No release notes."]</p>
     }
     <div class="release-actions">
-        <a class="button button-primary" href="@(Release.DownloadUrl + "?direct=1")" download>@T["Download"]</a>
+        @if (Release.Artifact != null)
+        {
+            <a class="button button-primary" href="@(Release.DownloadUrl + "?direct=1")" download>@T["Download"]</a>
+        }
+        @if (Release.ExternalUrl != null)
+        {
+            <a class="button @(Release.Artifact == null ? "button-primary" : "button-secondary")" href="@Release.ExternalUrl" rel="external">@T["Download from {0}", new Uri(Release.ExternalUrl).Host]</a>
+        }
     </div>
 </article>
 

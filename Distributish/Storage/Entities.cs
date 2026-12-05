@@ -4,6 +4,8 @@ public sealed class DistributionApp
 {
     public required string Id { get; set; }
     public required string DisplayName { get; set; }
+    public string? Description { get; set; }
+    public string? ProjectLinks { get; set; }
     public bool IsPublicInStore { get; set; }
     public string? LogoStorageKey { get; set; }
     public long Revision { get; set; } = 1;
@@ -36,6 +38,7 @@ public sealed class ReleaseDraft
     public string? RuntimeVersion { get; set; }
     public Guid? ManifestKey { get; set; }
     public string ReleaseNotes { get; set; } = string.Empty;
+    public string? ExternalUrl { get; set; }
     public long Revision { get; set; } = 1;
     public bool IsDiscarded { get; set; }
     public Guid? CurrentArtifactId { get; set; }

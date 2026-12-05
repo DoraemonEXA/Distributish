@@ -4,6 +4,9 @@
 .brand { display: inline-flex; align-items: center; gap: .65rem; color: var(--ink); font-size: 1.05rem; font-weight: 760; letter-spacing: -.025em; text-decoration: none; }
 .brand-mark { width: 2rem; height: 2rem; display: grid; place-items: center; border-radius: .7rem; color: white; background: var(--ink); font-family: Georgia, serif; font-size: 1.35rem; line-height: 1; }
 nav { display: flex; align-items: center; gap: .35rem; }
+.brand { min-width: 0; overflow-wrap: anywhere; }
+.brand-logo, .brand-mark { flex: 0 0 2rem; }
+.brand-logo { width: 2rem; height: 2rem; object-fit: contain; }
 nav a, .nav-button { border: 0; border-radius: .65rem; padding: .55rem .75rem; color: var(--muted); background: transparent; font: inherit; font-weight: 650; text-decoration: none; }
 nav a:hover, .nav-button:hover { color: var(--ink); background: var(--surface-raised); }
 .nav-form { margin: 0; }

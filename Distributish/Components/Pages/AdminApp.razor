@@ -6,7 +6,7 @@
 @inject StorefrontService Storefront
 @inject NavigationManager Navigation
 
-<PageTitle>@(app?.DisplayName ?? T["Application"]) · Distributish</PageTitle>
+<SitePageTitle>@(app?.DisplayName ?? T["Application"])</SitePageTitle>
 
 @if (notFound)
 {
@@ -47,6 +47,7 @@ else
                     <input type="hidden" name="EditApp.ExpectedRevision" value="@EditApp.ExpectedRevision" />
                     <div class="field"><label for="display-name">@T["Display name"]</label><InputText id="display-name" @bind-Value="EditApp.DisplayName" /></div>
                     <StoreVisibilityField Name="EditApp.IsPublicInStore" IsPublic="@EditApp.IsPublicInStore" />
+                    <ProjectDetailsFields Prefix="EditApp" Description="@EditApp.Description" Links="@EditApp.Links" />
                     @if (appError is not null) { <p class="form-error" role="alert">@appError</p> }
                     <button class="button button-secondary" type="submit">@T["Save settings"]</button>
                 </EditForm>
@@ -111,7 +112,8 @@ else
             HttpContext?.Response.StatusCode = StatusCodes.Status404NotFound;
             return;
         }
-        AppForm ??= new EditAppModel { DisplayName = app.DisplayName, IsPublicInStore = app.IsPublicInStore, ExpectedRevision = app.Revision };
+        AppForm ??= new EditAppModel { DisplayName = app.DisplayName, IsPublicInStore = app.IsPublicInStore,
+            Description = app.Description, Links = string.Join('\n', app.ProjectLinks), ExpectedRevision = app.Revision };
         if (string.IsNullOrEmpty(NewDraft.ChannelId)) NewDraft.ChannelId = app.Channels.FirstOrDefault() ?? "stable";
     }
 
@@ -120,7 +122,8 @@ else
         appError = null;
         try
         {
-            app = await Releases.UpdateAppAsync(AppId, new(EditApp.DisplayName, EditApp.ExpectedRevision, EditApp.IsPublicInStore));
+            app = await Releases.UpdateAppAsync(AppId, new(EditApp.DisplayName, EditApp.ExpectedRevision, EditApp.IsPublicInStore,
+                EditApp.Description ?? "", ProjectDetails.SplitLinks(EditApp.Links)));
             EditApp.IsPublicInStore = app.IsPublicInStore;
             EditApp.ExpectedRevision = app.Revision;
         }
@@ -155,7 +158,7 @@ else
                 ? await Releases.CreateResourceDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture,
                     NewDraft.Build.Value, NewDraft.Runtime, NewDraft.ReleaseNotes), default)
                 : await Releases.CreateDraftAsync(new(AppId, NewDraft.ChannelId, NewDraft.Platform, NewDraft.Architecture,
-                    NewDraft.DisplayVersion, NewDraft.Build.Value, NewDraft.ReleaseNotes));
+                    NewDraft.DisplayVersion, NewDraft.Build.Value, NewDraft.ReleaseNotes, NewDraft.ExternalUrl));
             Navigation.NavigateTo($"/admin/drafts/{created.Id}");
         }
         catch (ManagementConflictException ex) when (ex.ExistingReleaseId is not null) { draftError = T["{0} Existing release: {1}", ManagementFeedback.Localize(T, ex), ex.ExistingReleaseId]; }
@@ -164,6 +167,8 @@ else
 
     public sealed class EditAppModel
     {
+        public string? Description { get; set; }
+        public string? Links { get; set; }
         public string DisplayName { get; set; } = string.Empty;
         public bool? IsPublicInStore { get; set; }
         public long ExpectedRevision { get; set; }
@@ -171,6 +176,7 @@ else
     public sealed class NewChannelModel { public string Id { get; set; } = string.Empty; }
     public sealed class NewDraftModel
     {
+        public string? ExternalUrl { get; set; }
         public string Runtime { get; set; } = string.Empty;
         public string ChannelId { get; set; } = "stable";
         public string Platform { get; set; } = "windows";

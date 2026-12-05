@@ -42,6 +42,14 @@
                         <div class="field"><label for="architecture">@T["Architecture"]</label><InputText id="architecture" @bind-Value="NewDraft.Architecture" list="architectures" /><datalist id="architectures"><option value="x64"></option><option value="arm64"></option></datalist></div>
                     </div>
                     <div class="field"><label for="release-notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label><InputTextArea id="release-notes" @bind-Value="NewDraft.ReleaseNotes" /></div>
+                    @if (!IsResource)
+                    {
+                        <div class="field">
+                            <label for="external-url">@T["External download link"] <span class="optional">@T["optional"]</span></label>
+                            <InputText id="external-url" type="url" maxlength="@ProjectDetails.MaxUrlLength" @bind-Value="NewDraft.ExternalUrl" />
+                            <small>@T["Link to a hosted file or release page. An external link alone can be published to the storefront."]</small>
+                        </div>
+                    }
                     @if (Error is not null) { <p class="form-error" role="alert">@Error</p> }
                     <button class="button release-button" type="submit">@T[IsResource ? "Save resource draft" : "Save app build draft"]</button>
                 </EditForm>

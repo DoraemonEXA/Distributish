@@ -5,6 +5,7 @@ namespace Distributish.Storage;
 public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext> options) : DbContext(options)
 {
     public DbSet<DistributionApp> Apps => Set<DistributionApp>();
+    public DbSet<SiteBranding> SiteSettings => Set<SiteBranding>();
     public DbSet<DistributionChannel> Channels => Set<DistributionChannel>();
     public DbSet<ReleaseDraft> Releases => Set<ReleaseDraft>();
     public DbSet<ReleaseHistoryEntry> ReleaseHistory => Set<ReleaseHistoryEntry>();
@@ -33,6 +34,11 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
+        modelBuilder.Entity<SiteBranding>(entity =>
+        {
+            entity.Property(brand => brand.Title).HasMaxLength(SiteBranding.MaxTitleLength);
+            entity.HasData(new SiteBranding());
+        });
         modelBuilder.Entity<StorageDestination>().HasIndex(item => item.Active)
             .IsUnique().HasFilter("\"Active\" = 1");
         modelBuilder.Entity<ReleaseArtifact>().HasOne<StorageDestination>().WithMany()
@@ -53,6 +59,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.HasKey(app => app.Id);
             entity.Property(app => app.Id).HasMaxLength(64);
             entity.Property(app => app.DisplayName).HasMaxLength(160);
+            entity.Property(app => app.Description).HasMaxLength(ProjectDetails.MaxDescriptionLength);
             entity.Property(app => app.IsPublicInStore).HasDefaultValue(false);
             entity.Property(app => app.LogoStorageKey).HasMaxLength(100);
             entity.Property(app => app.Revision).IsConcurrencyToken();
@@ -80,6 +87,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.Property(release => release.Architecture).HasMaxLength(64);
             entity.Property(release => release.DisplayVersion).HasMaxLength(100);
             entity.Property(release => release.ReleaseNotes).HasMaxLength(32_000);
+            entity.Property(release => release.ExternalUrl).HasMaxLength(ProjectDetails.MaxUrlLength);
             entity.Property(release => release.Revision).IsConcurrencyToken();
             entity.Property(release => release.ActiveUploadSessionId).HasMaxLength(64);
             entity.HasIndex(release => new { release.AppId, release.ChannelId, release.PublicationOrder })

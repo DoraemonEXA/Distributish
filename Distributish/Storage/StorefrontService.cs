@@ -27,7 +27,7 @@ public sealed class StorefrontService(
 
         var releases = await SelectReleases(featured).ToListAsync(cancellationToken);
         return releases.GroupBy(item => item.Release.AppId)
-            .Select(app => new StoreAppView(app.Key, app.First().AppName, app.Select(item => item.Release).ToArray()))
+            .Select(app => ToAppView(app.Key, app.ToArray()))
             .ToArray();
     }
 
@@ -37,8 +37,12 @@ public sealed class StorefrontService(
         var packages = PublishedPackages(db, includePrivate).Where(package => package.Release.AppId == appId);
         var releases = await SelectReleases(packages).ToListAsync(cancellationToken);
         return releases.Count == 0 ? null
-            : new StoreAppView(appId, releases[0].AppName, releases.Select(item => item.Release).ToArray());
+            : ToAppView(appId, releases);
     }
+
+    private static StoreAppView ToAppView(string id, IReadOnlyList<StoreReleaseView> releases) =>
+        new(id, releases[0].AppName, releases.Select(item => item.Release).ToArray(),
+            releases[0].Description, ProjectDetails.SplitLinks(releases[0].ProjectLinks));
 
     public async Task<StoreReleaseView?> GetReleaseAsync(Guid id, bool includePrivate = false, CancellationToken cancellationToken = default)
     {
@@ -98,10 +102,12 @@ public sealed class StorefrontService(
 
     private static IQueryable<PublishedPackage> PublishedPackages(DistributishDbContext db, bool includePrivate = false) =>
         from release in db.Releases.AsNoTracking()
-        join artifact in db.Artifacts.AsNoTracking() on release.CurrentArtifactId equals artifact.Id
+        join file in db.Artifacts.AsNoTracking() on release.CurrentArtifactId equals file.Id into files
+        from artifact in files.DefaultIfEmpty()
         where (includePrivate || release.App.IsPublicInStore)
             && !release.IsDiscarded && release.PublishedAtUtc != null && release.ResourceVersion == null
-            && artifact.ReleaseId == release.Id && artifact.IsAvailable
+            && (release.CurrentArtifactId == null && release.ExternalUrl != null ||
+                artifact != null && artifact.ReleaseId == release.Id && artifact.IsAvailable)
         select new PublishedPackage { Release = release, Artifact = artifact };
 
     private static IQueryable<StoreReleaseView> SelectReleases(IQueryable<PublishedPackage> packages) =>
@@ -110,11 +116,11 @@ public sealed class StorefrontService(
             .ThenBy(item => item.Release.Platform).ThenBy(item => item.Release.Architecture)
             .ThenByDescending(item => item.Release.Build)
             .Select(item => new StoreReleaseView(item.Release.App.DisplayName,
-                PublishedReleaseView.From(item.Release, item.Artifact)));
+                PublishedReleaseView.From(item.Release, item.Artifact), item.Release.App.Description, item.Release.App.ProjectLinks));
 
     private sealed class PublishedPackage
     {
         public required ReleaseDraft Release { get; init; }
-        public required ReleaseArtifact Artifact { get; init; }
+        public ReleaseArtifact? Artifact { get; init; }
     }
 }

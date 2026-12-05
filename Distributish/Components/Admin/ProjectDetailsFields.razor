@@ -1,0 +1,17 @@
+@using Distributish.Storage
+
+<div class="field">
+    <label for="project-description">@T["Project description"] <span class="optional">@T["optional"]</span></label>
+    <textarea id="project-description" name="@(Prefix).Description" maxlength="@ProjectDetails.MaxDescriptionLength" rows="3">@Description</textarea>
+</div>
+<div class="field">
+    <label for="project-links">@T["Project links"] <span class="optional">@T["optional"]</span></label>
+    <textarea id="project-links" name="@(Prefix).Links" rows="3" aria-describedby="project-links-hint">@Links</textarea>
+    <small id="project-links-hint">@T["Enter up to {0} HTTP or HTTPS links, one per line.", ProjectDetails.MaxLinks]</small>
+</div>
+
+@code {
+    [Parameter, EditorRequired] public string Prefix { get; set; } = default!;
+    [Parameter] public string? Description { get; set; }
+    [Parameter] public string? Links { get; set; }
+}

@@ -9,6 +9,28 @@ public static class ManagementUiEndpoints
 {
     public static IEndpointRouteBuilder MapManagementUiEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapPost("/admin/branding", async ([FromForm] string? title, [FromForm] long revision,
+            [FromForm] bool? removeLogo, IFormFile? logo, SiteBrandingService branding, CancellationToken ct) =>
+        {
+            var result = "saved";
+            try
+            {
+                await using var input = logo?.OpenReadStream();
+                await branding.SaveAsync(title, input, removeLogo == true, revision, ct);
+            }
+            catch (ManagementException ex)
+            {
+                result = ex switch
+                {
+                    ManagementConflictException => "changed",
+                    { MessageFormat: "Website title must contain 1-{0} characters." } => "title",
+                    { MessageFormat: "Choose a new logo or remove the current logo." } => "choose",
+                    _ => ManagementFeedback.GetLogoErrorCode(ex)
+                };
+            }
+            return Results.LocalRedirect($"/admin?brandingResult={result}#site-branding");
+        }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
+            .ExcludeFromDescription();
         endpoints.MapPost("/admin/storage", async (HttpRequest request, ReleaseStorageSettings storage, CancellationToken ct) =>
         {
             var form = await request.ReadFormAsync(ct);
