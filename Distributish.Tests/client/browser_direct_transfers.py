@@ -100,6 +100,17 @@ def exercise(work, bucket_url, bucket):
             else:
                 raise AssertionError("The last rule was not removed")
             storage.put_bucket_cors(Bucket=bucket, CORSConfiguration={"CORSRules": [other_rule]})
+            page.get_by_role("button", name="Test direct transfers").click()
+            storage_error = page.locator("#release-storage .form-error")
+            expect(storage_error).to_contain_text("CORS")
+            expect(storage_error).to_contain_text("GET")
+            expect(storage_error).to_contain_text("PUT")
+            expect(storage_error).to_contain_text(base)
+            storage_panel = page.locator("#release-storage")
+            expect(storage_panel).to_contain_text("Direct uploads · Supported")
+            expect(storage_panel).to_contain_text("Direct downloads · Supported")
+            page.locator(".destination summary").click()
+            page.get_by_role("link", name="Edit allowed origins").click()
             cors_page = page.url
             ci.manage("POST", "/apps", json=dict(id="demo", displayName="Demo", isPublicInStore=True))
             draft = ci.manage("POST", "/drafts", json=dict(appId="demo", channelId="stable", platform="windows",
@@ -109,7 +120,11 @@ def exercise(work, bucket_url, bucket):
             picker = page.locator("[data-package-file]")
             expect(picker).to_be_enabled()
             picker.set_input_files(source)
-            expect(page.locator("[data-upload-error]")).to_contain_text("CORS", timeout=45000)
+            upload_error = page.locator("[data-upload-error]")
+            expect(upload_error).to_contain_text("CORS", timeout=45000)
+            expect(upload_error).to_contain_text("GET")
+            expect(upload_error).to_contain_text("PUT")
+            expect(upload_error).to_contain_text(base)
             assert not parts
             page.goto(cors_page)
             origins.fill(base + "/admin")
@@ -125,7 +140,8 @@ def exercise(work, bucket_url, bucket):
             expect(origins).to_have_value(base + "\nhttps://staging.example")
             rules = storage.get_bucket_cors(Bucket=bucket)["CORSRules"]
             assert rules == [other_rule, {"ID": managed_id, "AllowedOrigins": [base, "https://staging.example"],
-                                         "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"]}]
+                                         "AllowedMethods": ["GET", "PUT"], "AllowedHeaders": ["*"],
+                                         "MaxAgeSeconds": 3000}]
             stale.get_by_label("Allowed origins", exact=True).fill("https://stale.example")
             stale.get_by_role("button", name="Save bucket CORS").click()
             expect(stale.get_by_text("The bucket’s allowed origins changed.", exact=False)).to_be_visible()
@@ -139,6 +155,10 @@ def exercise(work, bucket_url, bucket):
             save_cors.click()
             expect(saved).to_be_visible()
             assert storage.get_bucket_cors(Bucket=bucket)["CORSRules"][-1]["AllowedOrigins"] == [base]
+            page.get_by_role("button", name="Test direct transfers").click()
+            tested = page.locator("#release-storage [role=status]")
+            expect(tested).to_contain_text("CORS")
+            expect(tested).to_contain_text(base)
             page.goto(base + route)
             expect(picker).to_be_enabled()
             with page.expect_request(lambda r: r.method == "PUT" and "partNumber=3" in r.url, timeout=45000):

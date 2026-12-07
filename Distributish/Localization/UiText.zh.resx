@@ -400,6 +400,14 @@
   <data name="Direct uploads" xml:space="preserve"><value>直传上传</value></data>
   <data name="Direct downloads" xml:space="preserve"><value>直连下载</value></data>
   <data name="Test direct transfers" xml:space="preserve"><value>测试直传和下载</value></data>
+    <data name="The {0} CORS check at {1} failed (HTTP {2}). Allow GET and PUT from {3} in the bucket CORS rules." xml:space="preserve"><value>在 {1} 检查 {0} 的 CORS 响应失败（HTTP {2}）。请在存储桶 CORS 规则中允许来自 {3} 的 GET 和 PUT 请求。</value></data>
+    <data name="Direct transfers and browser CORS passed for {0}." xml:space="preserve"><value>直传测试通过，存储桶的 CORS 规则允许来自 {0} 的浏览器请求。</value></data>
+    <data name="The bucket rejected browser CORS for {0}. Allow GET and PUT for this exact origin." xml:space="preserve"><value>存储桶的 CORS 响应未允许来自 {0} 的浏览器请求。请为此来源允许 GET 和 PUT。</value></data>
+    <data name="Could not test browser CORS for {0}. Check the bucket connection and retry." xml:space="preserve"><value>无法检查来源 {0} 的浏览器 CORS 配置。请检查存储桶连接后重试。</value></data>
+    <data name="Transfer capability checks run from this server. Browser CORS is tested separately." xml:space="preserve"><value>上传和下载能力由本站服务器测试。浏览器的 CORS 配置会单独检查。</value></data>
+    <data name="Direct uploads are unavailable. Browser CORS for {0} was not tested." xml:space="preserve"><value>直传上传不可用，未检查来源 {0} 的浏览器 CORS 配置。</value></data>
+    <data name="Direct downloads are unavailable. Browser CORS for {0} was not tested." xml:space="preserve"><value>直连下载不可用，未检查来源 {0} 的浏览器 CORS 配置。</value></data>
+    <data name="Direct uploads and downloads are unavailable. Browser CORS for {0} was not tested." xml:space="preserve"><value>直传上传和直连下载均不可用，未检查来源 {0} 的浏览器 CORS 配置。</value></data>
   <data name="Supported" xml:space="preserve"><value>支持</value></data>
   <data name="Unavailable" xml:space="preserve"><value>不可用</value></data>
   <data name="Untested" xml:space="preserve"><value>尚未测试</value></data>
@@ -414,7 +422,9 @@
   <data name="Bucket CORS settings saved." xml:space="preserve"><value>已保存存储桶 CORS 设置。</value></data>
   <data name="Enter exact HTTP or HTTPS origins, such as https://example.com, without paths or wildcards." xml:space="preserve"><value>请输入完整的 HTTP 或 HTTPS 来源（例如 https://example.com），并省略路径和通配符。</value></data>
   <data name="Could not read the bucket CORS rules. Check that the provider supports the CORS API and the credentials have s3:GetBucketCORS permission." xml:space="preserve"><value>无法读取存储桶的 CORS 规则。请确认服务商支持 CORS API，并且凭据具有 s3:GetBucketCORS 权限。</value></data>
-  <data name="Could not save the bucket CORS rules. Check the provider’s CORS settings and s3:PutBucketCORS permission." xml:space="preserve"><value>无法保存存储桶的 CORS 规则。请检查服务商的 CORS 设置及 s3:PutBucketCORS 权限。</value></data>
+  <data name="The storage provider rejected the bucket CORS change." xml:space="preserve"><value>存储服务商拒绝了此次存储桶 CORS 规则变更。</value></data>
+  <data name="The storage provider denied the CORS change. Check whether these credentials can change bucket CORS." xml:space="preserve"><value>存储服务商拒绝了此次 CORS 变更。请确认当前凭据有权修改存储桶 CORS 规则。</value></data>
+  <data name="Could not confirm the CORS change. Check the bucket connection and reload the saved rules before retrying." xml:space="preserve"><value>无法确认 CORS 变更是否已保存。请检查存储桶连接，重新加载已保存的规则后再重试。</value></data>
   <data name="The bucket’s allowed origins changed. Review the current list and save again." xml:space="preserve"><value>存储桶允许的来源已变更。请核对当前列表后再次保存。</value></data>
   <data name="{0} home" xml:space="preserve"><value>{0} 首页</value></data>
   <data name="Website title" xml:space="preserve"><value>网站标题</value></data>

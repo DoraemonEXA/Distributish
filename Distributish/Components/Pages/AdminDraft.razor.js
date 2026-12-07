@@ -355,8 +355,7 @@ function initialize(container) {
             upload = undefined;
             setControlsDisabled(false);
             await loadDraft().catch(() => {});
-            showError(error instanceof TypeError || error.status === 409 && !error.message.includes("SHA-256")
-                ? copy("bucketError") : error.message);
+            showError(error instanceof TypeError ? copy("bucketError") : error.message);
         }
     }
 
@@ -647,6 +646,8 @@ function initialize(container) {
                 const problem = JSON.parse(await response.text());
                 if (problem.code === "directUnavailable") {
                     message = copy("bucketUnavailable");
+                } else if (problem.code === "bucketCors") {
+                    message = copy("bucketCors", problem.method, problem.bucketHost, problem.bucketStatus, problem.origin);
                 } else if (!document.documentElement.lang.toLowerCase().startsWith("zh")) {
                     message = problem.detail || problem.title || message;
                 }

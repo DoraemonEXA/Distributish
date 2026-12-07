@@ -152,6 +152,14 @@ internal static class ManagementApi
         {
             return await next(context);
         }
+        catch (BucketCorsException error)
+        {
+            return Results.Problem(statusCode: 409, detail: error.Message, extensions: new Dictionary<string, object?>
+            {
+                ["code"] = "bucketCors", ["origin"] = error.Origin, ["method"] = error.Method,
+                ["bucketHost"] = error.Authority, ["bucketStatus"] = error.Status
+            });
+        }
         catch (ManagementConflictException error)
         {
             var details = new Dictionary<string, object?>();

@@ -5,6 +5,15 @@ using Microsoft.Net.Http.Headers;
 
 namespace Distributish.Storage;
 
+internal sealed class BucketCorsException(string origin, string method, string authority, int status)
+    : Exception($"The {method} CORS check at {authority} failed (HTTP {status}). Allow GET and PUT from {origin} in the bucket CORS rules.")
+{
+    internal string Origin => origin;
+    internal string Method => method;
+    internal string Authority => authority;
+    internal int Status => status;
+}
+
 internal sealed partial class S3Bucket
 {
     private static readonly HttpClient ProbeClient = new(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false })
@@ -105,9 +114,12 @@ internal sealed partial class S3Bucket
                 || !origins.Any(o => o == "*" || o == origin)
                 || !response.Headers.TryGetValues("Access-Control-Allow-Methods", out var allowed)
                 || !allowed.SelectMany(v => v.Split(',')).Any(v => v.Trim() == "*" || v.Trim() == method))
-                throw new ManagementConflictException("Allow GET and PUT in bucket CORS for {0}, then retry.", [origin]);
+                throw new BucketCorsException(origin, method, new Uri(url).Authority, (int)response.StatusCode);
         }
     }
+
+    internal async Task ProbeBrowserCorsAsync(string origin, CancellationToken ct) =>
+        await CheckBrowserCorsAsync(await SignReadAsync($"cors-probe-{Guid.NewGuid():N}", HttpVerb.GET), origin, ct);
 
     internal async Task<(bool Upload, bool Download)> ProbeDirectAsync(string key, byte[] bytes, string digest, CancellationToken ct)
     {

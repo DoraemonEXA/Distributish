@@ -5,7 +5,10 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Distributish.Storage;
 
-internal sealed class StorageSettingsException(string code) : Exception(code);
+internal sealed class StorageSettingsException(string code, string? providerResult = null) : Exception(code)
+{
+    internal string? ProviderResult { get; } = providerResult;
+}
 
 internal sealed record DestinationView(Guid Id, string Provider, string Endpoint, string Bucket, bool Active, bool? DirectUploads, bool? DirectDownloads);
 
@@ -47,7 +50,7 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
         return new S3Bucket(destination, credentials[0], credentials[1]);
     }
 
-    internal async Task SaveAsync(IFormCollection form, CancellationToken ct)
+    internal async Task SaveAsync(IFormCollection form, string requestOrigin, CancellationToken ct)
     {
         var action = form["action"].ToString();
         await using var db = await factory.CreateDbContextAsync(ct);
@@ -91,6 +94,24 @@ public sealed class ReleaseStorageSettings(IDbContextFactory<DistributishDbConte
                 return;
             }
             await bucket.ProbeAsync(ct);
+            if (action == "test")
+            {
+                // Keep the server-side capability result even when the separate browser CORS check fails.
+                await db.SaveChangesAsync(ct);
+                var unavailable = (destination.DirectUploads, destination.DirectDownloads) switch
+                {
+                    (false, false) => "directTransfers",
+                    (false, _) => "directUpload",
+                    (_, false) => "directDownload",
+                    _ => null
+                };
+                if (unavailable != null) throw new StorageSettingsException(unavailable);
+                try { await bucket.ProbeBrowserCorsAsync(requestOrigin, ct); }
+                catch (BucketCorsException) { throw new StorageSettingsException("browserCors"); }
+                catch (Exception ex) when (S3Bucket.IsFailure(ex, ct))
+                { throw new StorageSettingsException("browserConnection"); }
+                return;
+            }
         }
         catch (Exception ex) when (S3Bucket.IsFailure(ex, ct)) { throw new StorageSettingsException("credentials"); }
 

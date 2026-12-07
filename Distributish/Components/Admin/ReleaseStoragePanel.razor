@@ -8,7 +8,13 @@
     <p><strong>@T["Active destination"]</strong> · @(active?.Bucket ?? T["Local disk"])</p>
     @if (Feedback is not null && Messages.TryGetValue(Feedback, out var message))
     {
-        <p class="@(Feedback is "saved" or "corsSaved" ? "form-success" : "form-error")" role="status">@T[message]</p>
+        <p class="@(Feedback is "saved" or "corsSaved" or "testPassed" ? "form-success" : "form-error")" role="status">
+            @T[message, TestOrigin ?? SiteOrigin]
+            @if (Feedback is "corsWrite" or "corsWriteDenied" && ProviderResponse != null)
+            {
+                <span>@ProviderResponse</span>
+            }
+        </p>
     }
     @if (active != null)
     {
@@ -25,7 +31,8 @@
     {
         <details class="destination" open="@(editing == item.Id)">
             <summary>@item.Bucket · @item.Endpoint</summary>
-            <p>@T["Direct uploads"] · @Capability(item.DirectUploads)<br />@T["Direct downloads"] · @Capability(item.DirectDownloads)</p>
+            <p>@T["Direct uploads"] · @Capability(item.DirectUploads)<br />@T["Direct downloads"] · @Capability(item.DirectDownloads)<br />
+                <small>@T["Transfer capability checks run from this server. Browser CORS is tested separately."]</small></p>
             @if (editing != item.Id)
             {
                 <a href="@($"/admin?storageCors={item.Id}#release-storage")">@T["Edit allowed origins"]</a>
@@ -123,6 +130,8 @@
     [SupplyParameterFromQuery(Name = "storageProvider")] public string? Provider { get; set; }
     [SupplyParameterFromQuery(Name = "storageResult")] public string? Feedback { get; set; }
     [SupplyParameterFromQuery(Name = "storageCors")] public string? CorsDestination { get; set; }
+    [SupplyParameterFromQuery(Name = "storageTestOrigin")] public string? TestOrigin { get; set; }
+    [SupplyParameterFromQuery(Name = "storageResponse")] public string? ProviderResponse { get; set; }
     private Guid? editing;
     private BucketCorsOrigins? cors;
     private string? corsError;
@@ -140,8 +149,16 @@
         ["corsSaved"] = "Bucket CORS settings saved.",
         ["corsOrigin"] = "Enter exact HTTP or HTTPS origins, such as https://example.com, without paths or wildcards.",
         ["corsRead"] = "Could not read the bucket CORS rules. Check that the provider supports the CORS API and the credentials have s3:GetBucketCORS permission.",
-        ["corsWrite"] = "Could not save the bucket CORS rules. Check the provider’s CORS settings and s3:PutBucketCORS permission.",
+        ["corsWrite"] = "The storage provider rejected the bucket CORS change.",
+        ["corsWriteDenied"] = "The storage provider denied the CORS change. Check whether these credentials can change bucket CORS.",
+        ["corsWriteConnection"] = "Could not confirm the CORS change. Check the bucket connection and reload the saved rules before retrying.",
         ["corsConflict"] = "The bucket’s allowed origins changed. Review the current list and save again.",
+        ["testPassed"] = "Direct transfers and browser CORS passed for {0}.",
+        ["browserCors"] = "The bucket rejected browser CORS for {0}. Allow GET and PUT for this exact origin.",
+        ["browserConnection"] = "Could not test browser CORS for {0}. Check the bucket connection and retry.",
+        ["directUpload"] = "Direct uploads are unavailable. Browser CORS for {0} was not tested.",
+        ["directDownload"] = "Direct downloads are unavailable. Browser CORS for {0} was not tested.",
+        ["directTransfers"] = "Direct uploads and downloads are unavailable. Browser CORS for {0} was not tested.",
         ["fields"] = "Check the bucket name, endpoint, URL style, region, and credentials.",
         ["credentials"] = "Could not open the saved credentials. Enter a replacement key pair.",
         ["write"] = "Could not write the test object. Check the endpoint, bucket, credentials, and write permission.",

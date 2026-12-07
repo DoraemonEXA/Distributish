@@ -34,9 +34,24 @@ public static class ManagementUiEndpoints
         endpoints.MapPost("/admin/storage", async (HttpRequest request, ReleaseStorageSettings storage, CancellationToken ct) =>
         {
             var form = await request.ReadFormAsync(ct);
-            var feedback = "saved";
-            try { await storage.SaveAsync(form, ct); }
-            catch (StorageSettingsException ex) { feedback = ex.Message; }
+            var action = form["action"].ToString();
+            var fallbackOrigin = new UriBuilder(request.Scheme, request.Host.Host, request.Host.Port ?? -1)
+                .Uri.GetLeftPart(UriPartial.Authority);
+            var suppliedOrigin = request.Headers.Origin.FirstOrDefault();
+            var origin = Uri.TryCreate(suppliedOrigin, UriKind.Absolute, out var suppliedUri)
+                && suppliedUri.Scheme is "http" or "https" && suppliedUri.UserInfo.Length == 0
+                && suppliedUri.AbsolutePath == "/" && suppliedUri.Query.Length == 0 && suppliedUri.Fragment.Length == 0
+                    ? suppliedUri.GetLeftPart(UriPartial.Authority)
+                    : fallbackOrigin;
+            var feedback = action == "test" ? "testPassed" : "saved";
+            var diagnostic = QueryString.Empty;
+            try { await storage.SaveAsync(form, origin, ct); }
+            catch (StorageSettingsException ex)
+            {
+                feedback = ex.Message;
+                if (ex.ProviderResult != null)
+                    diagnostic = QueryString.Create("storageResponse", ex.ProviderResult);
+            }
             var provider = form["provider"].ToString();
             var selection = feedback != "saved" && provider is "railway" or "r2" or "custom"
                 ? $"&storageProvider={provider}" : "";
@@ -45,7 +60,10 @@ public static class ManagementUiEndpoints
                 if (feedback == "saved") feedback = "corsSaved";
                 selection = $"&storageCors={destinationId}";
             }
-            return Results.LocalRedirect($"/admin?storageResult={feedback}{selection}#release-storage");
+            if (action == "test" && origin != fallbackOrigin)
+                selection = $"&storageTestOrigin={Uri.EscapeDataString(origin)}";
+            var query = new QueryString($"?storageResult={feedback}{selection}").Add(diagnostic);
+            return Results.LocalRedirect($"/admin{query}#release-storage");
         }).RequireAuthorization(policy => policy.AddAuthenticationSchemes(SecuritySchemes.AdminCookie).RequireAuthenticatedUser())
             .ExcludeFromDescription();
         endpoints.MapPost("/admin/apps/{appId}/releases/{id:guid}/delete", DeleteReleaseAsync)

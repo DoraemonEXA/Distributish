@@ -59,7 +59,12 @@ internal sealed partial class S3Bucket
         }
         else
         {
-            var rule = new CORSRule { Id = CorsRuleId, AllowedOrigins = origins, AllowedMethods = ["GET", "PUT"], AllowedHeaders = ["*"] };
+            var rule = new CORSRule
+            {
+                Id = CorsRuleId, AllowedOrigins = origins, AllowedMethods = ["GET", "PUT"], AllowedHeaders = ["*"],
+                // Railway's Tigris storage requires a positive preflight cache lifetime.
+                MaxAgeSeconds = 3000
+            };
             if (index < 0) rules.Add(rule);
             else rules[index] = rule;
         }
@@ -68,6 +73,17 @@ internal sealed partial class S3Bucket
             if (rules.Count == 0) await client.DeleteCORSConfigurationAsync(destination.Bucket, ct);
             else await client.PutCORSConfigurationAsync(destination.Bucket, new CORSConfiguration { Rules = rules }, ct);
         }
-        catch (Exception ex) when (IsFailure(ex, ct)) { throw new StorageSettingsException("corsWrite"); }
+        catch (AmazonS3Exception ex) when ((int)ex.StatusCode is >= 100 and <= 599)
+        {
+            var operation = rules.Count == 0 ? "DeleteBucketCors" : "PutBucketCors";
+            var result = $"{operation} · HTTP {(int)ex.StatusCode}";
+            // Provider messages can echo signed request details. Report only recognized S3 codes.
+            if (ex.ErrorCode is "AccessDenied" or "InvalidAccessKeyId" or "SignatureDoesNotMatch"
+                or "InvalidArgument" or "InvalidRequest" or "MalformedXML" or "MissingContentMD5"
+                or "InvalidDigest" or "BadDigest" or "NotImplemented" or "NoSuchBucket" or "SlowDown")
+                result += $" · {ex.ErrorCode}";
+            throw new StorageSettingsException(ex.ErrorCode == "AccessDenied" ? "corsWriteDenied" : "corsWrite", result);
+        }
+        catch (Exception ex) when (IsFailure(ex, ct)) { throw new StorageSettingsException("corsWriteConnection"); }
     }
 }
