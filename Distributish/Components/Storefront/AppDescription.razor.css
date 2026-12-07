@@ -1,0 +1,62 @@
+.app-description {
+    min-inline-size: 0;
+    max-inline-size: 68ch;
+    color: #46564d;
+    font-family: "Segoe UI Variable", "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", system-ui, sans-serif;
+    font-size: 1rem;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+}
+
+.app-description ::deep :is(p, ul, ol) {
+    margin: 0;
+}
+
+.app-description ::deep :is(h3, h4, h5) {
+    margin: 0;
+    color: var(--ink);
+    font-size: 1.05em;
+    font-weight: 650;
+    line-height: 1.45;
+    letter-spacing: normal;
+}
+
+.app-description ::deep > :not(:first-child) {
+    margin-block-start: .5em;
+}
+
+.app-description ::deep :is(ul, ol) {
+    padding-inline-start: 1.5em;
+}
+
+.app-description ::deep li::marker {
+    color: var(--muted);
+}
+
+.app-description ::deep strong {
+    color: var(--ink);
+    font-weight: 650;
+}
+
+.app-description ::deep code {
+    padding: .08em .3em;
+    border-radius: .25em;
+    background: var(--surface-raised);
+    color: var(--ink);
+    font-size: .9em;
+}
+
+.app-description ::deep a {
+    color: #a53d26;
+    text-decoration-thickness: .08em;
+    text-underline-offset: .17em;
+}
+
+.app-description ::deep a:hover {
+    color: var(--ink);
+}
+
+.app-description ::deep a:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}

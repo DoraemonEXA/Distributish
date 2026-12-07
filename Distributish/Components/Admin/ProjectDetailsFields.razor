@@ -2,7 +2,8 @@
 
 <div class="field">
     <label for="project-description">@T["Project description"] <span class="optional">@T["optional"]</span></label>
-    <textarea id="project-description" name="@(Prefix).Description" maxlength="@ProjectDetails.MaxDescriptionLength" rows="3">@Description</textarea>
+    <textarea id="project-description" name="@(Prefix).Description" maxlength="@ProjectDetails.MaxDescriptionLength" rows="3" aria-describedby="project-description-hint">@Description</textarea>
+    <small id="project-description-hint">@T["Supports basic Markdown, including **bold**, *italic*, lists, and [links](https://example.com)."]</small>
 </div>
 <div class="field">
     <label for="project-links">@T["Project links"] <span class="optional">@T["optional"]</span></label>

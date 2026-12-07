@@ -30,10 +30,14 @@ public static class ProjectDetails
     {
         value = value?.Trim();
         if (string.IsNullOrEmpty(value)) return null;
-        if (value.Length > MaxUrlLength || value.Contains('\\') || value.Any(c => char.IsWhiteSpace(c) || char.IsControl(c))
-            || !Uri.TryCreate(value, UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")
-            || uri.Host.Length == 0 || uri.UserInfo.Length != 0 || !uri.IsWellFormedOriginalString())
+        if (!IsValidUrl(value))
             throw new ManagementValidationException("Enter an absolute HTTP or HTTPS link.");
         return value;
     }
+
+    internal static bool IsValidUrl(string value) =>
+        value.Length <= MaxUrlLength && !value.Contains('\\') &&
+        !value.Any(c => char.IsWhiteSpace(c) || char.IsControl(c)) &&
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" &&
+        uri.Host.Length > 0 && uri.UserInfo.Length == 0 && uri.IsWellFormedOriginalString();
 }

@@ -40,9 +40,9 @@ else
                             <small><code>@app.Id</code></small>
                         </span>
                     </a>
+                    <AppDescription Text="@app.Description" />
                     <a class="text-link" href="/apps/@Uri.EscapeDataString(app.Id)">@T["All releases"] <span aria-hidden="true">→</span></a>
                 </header>
-                @if (!string.IsNullOrEmpty(app.Description)) { <p class="project-summary">@app.Description</p> }
                 <div class="store-release-list">
                     @foreach (var release in app.Releases)
                     {

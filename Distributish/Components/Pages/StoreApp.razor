@@ -27,10 +27,10 @@ else
     @if (!string.IsNullOrEmpty(app.Description) || app.ProjectLinks.Count > 0)
     {
         <section class="project-details" aria-label="@T["Application"]">
-            @if (!string.IsNullOrEmpty(app.Description)) { <p>@app.Description</p> }
+            <AppDescription Text="@app.Description" />
             @if (app.ProjectLinks.Count > 0)
             {
-                <ul aria-label="@T["Project links"]">
+                <ul class="project-links" aria-label="@T["Project links"]">
                     @foreach (var link in app.ProjectLinks)
                     {
                         <li><a href="@link" rel="external">@link</a></li>

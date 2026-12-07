@@ -1,0 +1,8 @@
+@if (!string.IsNullOrWhiteSpace(Text))
+{
+    <div class="app-description">@AppDescriptionMarkdown.Render(Text)</div>
+}
+
+@code {
+    [Parameter, EditorRequired] public string? Text { get; set; }
+}

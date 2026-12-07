@@ -9,6 +9,56 @@ namespace Distributish.Tests;
 public sealed partial class PublishingTests
 {
     [Fact]
+    public async Task ApplicationDescriptionRendersSafeBasicMarkdownOnStorefrontRoutes()
+    {
+        const string description = """
+            # Overview
+            **Private by default** with `local history`.
+
+            - Track prices
+            - Read the [project guide](https://example.org/docs)
+
+            如果希望更多功能，推荐使用https://github.com/Ray-lea/Argus。
+
+            1. Keep snake_case_names and *short notes*.
+            2. See [manual](https://example.org/wiki/App_(desktop)?a=1&b=2).
+
+            <script>alert('unsafe')</script> [unsafe link](javascript:alert(1))
+            """;
+        await using var host = new ManagementHost(root, CiKey);
+        using var ci = Client(host);
+        using var visitor = Anonymous(host);
+        var app = await CreateApp(ci);
+        await Read<AppView>(await ci.PutAsJsonAsync($"{Api}/apps/demo",
+            new UpdateAppRequest("Demo", app.Revision, Description: description)));
+        var draft = await Read<DraftView>(await ci.PostAsJsonAsync($"{Api}/drafts",
+            new CreateDraftRequest("demo", "stable", "windows", "x64", "1.2.0", 120,
+                ExternalUrl: "https://example.org/download")));
+        await Read<PublishedReleaseView>(await PublishRaw(ci, draft.Id, draft.Revision));
+
+        foreach (var path in new[] { "/", "/apps/demo" })
+        {
+            var encodedHtml = await visitor.GetStringAsync(path);
+            Assert.Contains("&lt;script&gt;alert", encodedHtml);
+            Assert.Contains("unsafe", encodedHtml);
+            Assert.Contains("&lt;/script&gt;", encodedHtml);
+            Assert.DoesNotContain("<script>", encodedHtml);
+            Assert.DoesNotContain("href=\"javascript:", encodedHtml, StringComparison.OrdinalIgnoreCase);
+
+            var html = WebUtility.HtmlDecode(encodedHtml);
+            Assert.Contains("<h3>Overview</h3>", html);
+            Assert.Contains("<strong>Private by default</strong>", html);
+            Assert.Contains("<code>local history</code>", html);
+            Assert.Contains("<ul><li>Track prices</li>", html);
+            Assert.Contains("<ol><li>Keep snake_case_names and <em>short notes</em>.</li>", html);
+            Assert.Contains("href=\"https://example.org/wiki/App_(desktop)?a=1&amp;b=2\"", encodedHtml);
+            Assert.Matches("<a\\b[^>]*href=\\\"https://example\\.org/docs\\\"[^>]*>project guide</a>", html);
+            Assert.Matches("如果希望更多功能，推荐使用<a\\b[^>]*href=\\\"https://github\\.com/Ray-lea/Argus\\\"[^>]*>https://github\\.com/Ray-lea/Argus</a>", html);
+            Assert.Contains("unsafe link", html);
+        }
+    }
+
+    [Fact]
     public async Task ExternalBuildIsVisibleOnlyAfterPublicationAndSkippedBySignedUpdates()
     {
         const string url = "https://github.com/example/project/releases/tag/v2?file=x64&lang=en";
