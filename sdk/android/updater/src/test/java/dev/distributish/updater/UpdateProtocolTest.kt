@@ -443,6 +443,34 @@ class UpdateProtocolTest {
     }
 
     @Test
+    fun prunesSupersededAndWithdrawnDownloadsWhilePreservingSelectedFiles() {
+        val directory = Files.createTempDirectory("distributish-discovery-cache").toFile()
+        try {
+            val current = offer()
+            val currentApk = cachedFile(directory, current).apply { createNewFile() }
+            val currentPartial = partialFile(directory, current).apply { createNewFile() }
+            val active = partialFile(directory, current.copy(build = 102)).apply { createNewFile() }
+            val pending = cachedFile(directory, current.copy(build = 103)).apply { createNewFile() }
+            val superseded = cachedFile(directory, current.copy(sha256 = "B".repeat(64))).apply { createNewFile() }
+            val withdrawn = partialFile(directory, current.copy(build = 999)).apply { createNewFile() }
+
+            UpdateProtocol(config()).pruneDownloads(
+                directory,
+                listOf(currentApk, currentPartial, active, pending),
+            )
+
+            assertEquals(
+                setOf(currentApk, currentPartial, active, pending),
+                directory.listFiles()!!.toSet(),
+            )
+            assertFalse(superseded.exists())
+            assertFalse(withdrawn.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun serializesConcurrentDownloadsOfTheSameArtifact() {
         val requests = AtomicInteger()
         server.createContext("/api/v1/artifacts/file/download") { exchange ->

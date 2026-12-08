@@ -72,10 +72,10 @@ Set-Location ./sdk/android
 
 生成的 Maven 仓库位于 `sdk/android/build/maven`。也可以把整个目录复制给其他项目使用。接入应用在 `settings.gradle.kts` 中加入仓库，再在应用模块的 `build.gradle.kts` 中声明依赖。若应用也发布到 Google Play，仅在官网分发构建的依赖配置中引入此包，例如已有 `direct` 产品风味时用 `directImplementation`。[Play 安装权限政策](https://support.google.com/googleplay/android-developer/answer/12085295)
 
-在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.1.1。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入 0.1.0 的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
+在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.1.2。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入旧版的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
 
 ```powershell
-tar.exe -a -cf ./build/apk-updater-0.1.1-maven.zip -C ./build/maven distributish/apk-updater/0.1.1
+tar.exe -a -cf ./build/apk-updater-0.1.2-maven.zip -C ./build/maven distributish/apk-updater/0.1.2
 ```
 
 ```kotlin
@@ -92,7 +92,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("distributish:apk-updater:0.1.1")
+    implementation("distributish:apk-updater:0.1.2")
 }
 ```
 
@@ -176,7 +176,7 @@ updater.check { result ->
 }
 ```
 
-回调在主线程执行。`downloadAndInstall()` 在主线程调用，返回 `true` 表示已接受下载。SDK 在应用进程内共用下载和安装状态。旋转屏幕时下载继续，安装会从恢复到前台的 Activity 接续。Android 准备安装期间切到后台，用户返回应用后可继续系统确认。默认界面提供英文和简体中文资源，宿主可覆盖对应的 `distributish_*` 字符串。
+回调在主线程执行。`downloadAndInstall()` 在主线程调用，返回 `true` 表示已接受下载。SDK 在应用进程内共用下载和安装状态。旋转屏幕后，新的 Activity 会显示当前下载百分比。下载完成后，SDK 从前台 Activity 继续安装。Android 准备安装期间切到后台，用户返回应用后可继续系统确认。默认界面提供英文和简体中文资源，宿主可覆盖对应的 `distributish_*` 字符串。
 
 ## 4. 发布两个测试版本
 
@@ -285,7 +285,7 @@ SDK 对清单和 APK 执行以下验证。
 
 APK 下载中断时保留应用私有目录中的 `.part` 文件。再次下载同一 build 时使用 HTTP Range 续传。服务器返回完整响应时，SDK 会从零重新写入。临时对象存储链接过期后，SDK 会从清单中的原始 Artifact 地址重新申请下载。
 
-检查更新时，SDK 会清理已安装 build 及更早版本留下的缓存。用户开始另一项下载时，SDK 会清理被替代的 APK 和部分文件，保留本次下载可复用的文件和待安装的 APK。
+检查成功后，SDK 会清理已撤回或已被替代的 APK 和部分文件，并保留当前更新可复用的文件、正在下载的文件和待安装的 APK。收到 `no_update` 时也会清理。网络请求或清单验证失败时，SDK 仅清理已安装 build 及更早版本的过期文件，保留可供重试的下载。
 
 ## 6. 本地开发连接
 
@@ -316,14 +316,22 @@ adb install ./sdk/android/sample-100.apk
 
 ## 8. 验收记录
 
-SDK 0.1.1 的设备回归使用本地 Maven 中的 AAR、一次性的清单密钥和环回 HTTP 服务。在 `sdk/android` 目录先发布 AAR，再连接 API 33 及以上的测试设备。设备应已解锁，并且未安装 `dev.distributish.sample`。以下命令需要 Python 3、OpenSSL、adb 和 JDK 的 jdb。
+设备回归使用本地 Maven 中的 AAR、一次性的清单密钥和环回 HTTP 服务。在 `sdk/android` 目录先发布 AAR，再连接 API 33 及以上的测试设备。设备应已解锁，并且未安装 `dev.distributish.sample`。以下命令需要 Python 3、OpenSSL、adb 和 JDK 的 jdb。
 
 ```powershell
 python tests/rotation.py <adb-serial>
+python tests/storage_cleanup.py <adb-serial>
 python tests/process_death.py <adb-serial>
 ```
 
-旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变后再发剩余字节。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变并显示相应下载百分比后再发剩余字节。缓存用例检查服务返回 `no_update` 和 HTTP 503 时，已撤回版本的部分文件是否分别被删除和保留。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+
+**2026-12-08，SDK 0.1.2。** 在 Android 15（API 35）模拟器上，用 Handila 评审所用的 0.1.1 AAR 复现了旋转后进度消失和 `no_update` 后遗留 build 999 部分文件。换用 0.1.2 AAR 后完成了以下验证。
+
+- 示例应用接收 64 KiB 后暂停传输，旋转后的界面显示 7%。恢复传输后，经一次查询、一次 APK 下载和系统确认，应用从 build 100 升至 101，原有数据仍在。
+- 已验签的更新保留匹配摘要的部分文件，同一 build 下摘要不同的部分文件被清理。`no_update` 清理已撤回的文件，HTTP 503 保留可重试的字节。下载暂停时从另一个 Activity 发起检查，过期文件被删除，正在下载的文件摘要保持一致，继续传输后出现系统安装确认。
+- 提交安装时终止进程，以及在后台收到确认回调后终止进程，两种情况下重新进入应用都恢复了原安装会话并显示系统确认。
+- 35 项 SDK JVM 测试通过。Handila 提交 `8d50ac2` 的独立副本从 0.1.2 Maven ZIP 离线构建了 debug APK。
 
 **2026-12-08，SDK 0.1.1。** Android 15（API 35）模拟器上的示例应用使用英文，下载中旋转后经系统确认从 build 100 升至 101，应用私有数据仍在。提交安装前停止进程再打开应用，系统显示原会话的确认页。另一次测试在后台收到确认回调，桌面保持可见。此时终止示例进程再打开应用，系统仍显示原会话的确认页。Handila 的独立工作副本也通过本地 Maven 坐标离线构建了 debug APK。
 

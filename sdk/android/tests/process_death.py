@@ -135,7 +135,6 @@ def exercise(serial, server, base_apk, background_at_commit=False):
     try:
         adb("install", str(base_apk))
         installed = True
-        adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
         adb("shell", "am", "start", "-D", "-n", PACKAGE + "/.MainActivity")
         pid = wait_for("the debug sample process", lambda: adb("shell", "pidof", PACKAGE, check=False))
 
@@ -158,6 +157,7 @@ def exercise(serial, server, base_apk, background_at_commit=False):
         tap(offer)
         if not server.transfer_started.wait(10):
             raise AssertionError("The sample did not start the APK download")
+        adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
         server.finish_transfer.set()
         debugger.wait_for(
             "PackageInstaller.Session.commit",

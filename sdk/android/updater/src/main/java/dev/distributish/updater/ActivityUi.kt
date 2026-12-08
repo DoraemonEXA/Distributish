@@ -47,7 +47,12 @@ internal object UpdateActivityCoordinator : Application.ActivityLifecycleCallbac
 
     override fun onActivityResumed(activity: Activity) {
         resumedActivity = WeakReference(activity)
-        if (activity is UpdateInstallActivity) launchingInstaller = false else continuePendingInstall()
+        if (activity is UpdateInstallActivity) {
+            launchingInstaller = false
+        } else {
+            UpdateDownloadUi.onActivityResumed(activity)
+            continuePendingInstall()
+        }
     }
 
     override fun onActivityPaused(activity: Activity) {

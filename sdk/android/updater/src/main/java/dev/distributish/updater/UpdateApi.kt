@@ -14,7 +14,6 @@ import android.os.Looper
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicReference
 
 public data class UpdateConfig(
     val baseUrl: String,
@@ -66,13 +65,10 @@ public class DistributishUpdater(
             val result = try {
                 val installedBuild = ApkIdentity.installedBuild(appContext)
                 // These builds cannot be active offers, even when discovery is offline.
-                protocol.pruneDownloads(
-                    File(appContext.filesDir, UPDATE_DIRECTORY),
-                    listOfNotNull(UpdateInstallState.pendingApk(appContext)),
-                    throughBuild = installedBuild,
-                )
-                protocol.check(installedBuild)?.let(UpdateCheckResult::Available)
-                    ?: UpdateCheckResult.NoUpdate
+                pruneDownloads(throughBuild = installedBuild)
+                val offer = protocol.check(installedBuild)
+                pruneDownloads(offer)
+                offer?.let(UpdateCheckResult::Available) ?: UpdateCheckResult.NoUpdate
             } catch (error: Throwable) {
                 UpdateCheckResult.Failed(error)
             }
@@ -102,7 +98,7 @@ public class DistributishUpdater(
         check { result ->
             callback(result)
             val host = UpdateActivityCoordinator.currentActivity() ?: return@check
-            if (UpdateInstallState.hasPendingInstall(appContext)) return@check
+            if (isDownloadInProgress() || UpdateInstallState.hasPendingInstall(appContext)) return@check
             when (result) {
                 is UpdateCheckResult.Available -> {
                     if (trigger == UpdateTrigger.AUTOMATIC && isDeferred(result.offer.build)) return@check
@@ -136,7 +132,6 @@ public class DistributishUpdater(
     }
 
     private fun showOffer(activity: Activity, offer: UpdateOffer) {
-        if (DOWNLOAD_IN_PROGRESS.get()) return
         if (!PROMPT_VISIBLE.compareAndSet(false, true)) return
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.distributish_update_available_title)
@@ -168,29 +163,20 @@ public class DistributishUpdater(
             UpdateActivityCoordinator.continuePendingInstall(force = true)
             return false
         }
-        if (!DOWNLOAD_IN_PROGRESS.compareAndSet(false, true)) return false
         val directory = File(appContext.filesDir, UPDATE_DIRECTORY)
-        val progress = DownloadProgressDialog(activity)
-        val progressRef = AtomicReference(progress)
-        if (!progress.show { progressRef.compareAndSet(progress, null) }) {
-            progressRef.set(null)
-            DOWNLOAD_IN_PROGRESS.set(false)
+        if (!reserveDownload(protocol.downloadFiles(offer, directory))) return false
+        if (!UpdateDownloadUi.start(activity)) {
+            releaseDownload()
             return false
         }
         EXECUTOR.execute {
             try {
-                pruneDownloads(offer)
-                var lastProgressAt = 0L
                 var lastPercent = -1
                 val apk = protocol.download(offer, directory) { downloaded, total ->
-                    val percent = if (total > 0) ((downloaded * 100) / total).toInt() else 0
-                    val now = android.os.SystemClock.elapsedRealtime()
-                    if (percent != lastPercent && (percent >= 100 || now - lastProgressAt >= 250)) {
+                    val percent = (downloaded * 100.0 / total).toInt()
+                    if (percent != lastPercent) {
                         lastPercent = percent
-                        lastProgressAt = now
-                        mainHandler.post {
-                            progressRef.get()?.takeIf { it.isShowing }?.update(percent)
-                        }
+                        mainHandler.post { UpdateDownloadUi.update(percent) }
                     }
                 }
                 try {
@@ -201,16 +187,15 @@ public class DistributishUpdater(
                 }
                 val reserved = UpdateInstallState.tryMarkPending(appContext, apk, offer.build)
                 if (!reserved) throw UpdateException("Could not reserve the update for installation")
-                pruneDownloads()
                 mainHandler.post {
-                    DOWNLOAD_IN_PROGRESS.set(false)
-                    progressRef.getAndSet(null)?.dismiss()
+                    releaseDownload()
+                    UpdateDownloadUi.finish()
                     UpdateActivityCoordinator.continuePendingInstall()
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
-                    DOWNLOAD_IN_PROGRESS.set(false)
-                    progressRef.getAndSet(null)?.dismiss()
+                    releaseDownload()
+                    UpdateDownloadUi.finish()
                     UpdateActivityCoordinator.currentActivity()?.let { host ->
                         AlertDialog.Builder(host)
                             .setTitle(R.string.distributish_update_install_failed_title)
@@ -242,15 +227,31 @@ public class DistributishUpdater(
             .putLong(DEFERRED_AT, System.currentTimeMillis()).apply()
     }
 
-    private fun pruneDownloads(activeOffer: UpdateOffer? = null) {
-        // The application-wide download slot must be held so this preservation snapshot cannot
-        // race another updater instance starting or completing a transfer.
+    private fun pruneDownloads(
+        currentOffer: UpdateOffer? = null,
+        throughBuild: Long = Long.MAX_VALUE,
+    ) = synchronized(DOWNLOAD_STATE_LOCK) {
         val directory = File(appContext.filesDir, UPDATE_DIRECTORY)
         val preserved = buildList {
-            activeOffer?.let { addAll(protocol.downloadFiles(it, directory)) }
+            currentOffer?.let { addAll(protocol.downloadFiles(it, directory)) }
+            ACTIVE_DOWNLOAD_FILES?.let(::addAll)
             UpdateInstallState.pendingApk(appContext)?.let(::add)
         }
-        protocol.pruneDownloads(directory, preserved)
+        protocol.pruneDownloads(directory, preserved, throughBuild)
+    }
+
+    private fun reserveDownload(files: List<File>): Boolean = synchronized(DOWNLOAD_STATE_LOCK) {
+        if (ACTIVE_DOWNLOAD_FILES != null) return@synchronized false
+        ACTIVE_DOWNLOAD_FILES = files
+        true
+    }
+
+    private fun isDownloadInProgress(): Boolean = synchronized(DOWNLOAD_STATE_LOCK) {
+        ACTIVE_DOWNLOAD_FILES != null
+    }
+
+    private fun releaseDownload() = synchronized(DOWNLOAD_STATE_LOCK) {
+        ACTIVE_DOWNLOAD_FILES = null
     }
 
     private fun failureMessage(activity: Activity, messageId: Int, error: Throwable): String {
@@ -268,7 +269,49 @@ public class DistributishUpdater(
         const val DEFER_DURATION_MS = 24L * 60 * 60 * 1000
         val EXECUTOR = Executors.newCachedThreadPool()
         val PROMPT_VISIBLE = AtomicBoolean()
-        val DOWNLOAD_IN_PROGRESS = AtomicBoolean()
+        val DOWNLOAD_STATE_LOCK = Any()
+        var ACTIVE_DOWNLOAD_FILES: List<File>? = null
+    }
+}
+
+internal object UpdateDownloadUi {
+    private var active = false
+    private var percent = 0
+    private var dialog: DownloadProgressDialog? = null
+
+    fun start(activity: Activity): Boolean {
+        active = true
+        percent = 0
+        if (bind(activity)) return true
+        active = false
+        return false
+    }
+
+    fun onActivityResumed(activity: Activity) {
+        if (active) bind(activity)
+    }
+
+    fun update(percent: Int) {
+        this.percent = percent.coerceIn(0, 100)
+        dialog?.takeIf { it.isShowing }?.update(this.percent)
+    }
+
+    fun finish() {
+        active = false
+        dialog?.dismiss()
+        dialog = null
+    }
+
+    private fun bind(activity: Activity): Boolean {
+        if (!activity.isActive()) return false
+        dialog?.takeIf { it.isOwnedBy(activity) && it.isShowing }?.let { return true }
+        dialog?.dismiss()
+        val replacement = DownloadProgressDialog(activity)
+        replacement.update(percent)
+        dialog = replacement
+        if (replacement.show { if (dialog === replacement) dialog = null }) return true
+        if (dialog === replacement) dialog = null
+        return false
     }
 }
 
@@ -293,6 +336,8 @@ private class DownloadProgressDialog(private val activity: Activity) {
         .create()
 
     val isShowing: Boolean get() = dialog.isShowing
+
+    fun isOwnedBy(activity: Activity): Boolean = this.activity === activity
 
     fun show(onDismiss: () -> Unit): Boolean = dialog.showOwnedBy(activity, onDismiss)
 

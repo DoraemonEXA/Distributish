@@ -4,7 +4,7 @@ plugins {
 }
 
 group = "distributish"
-version = "0.1.1"
+version = "0.1.2"
 
 android {
     namespace = "dev.distributish.updater"
