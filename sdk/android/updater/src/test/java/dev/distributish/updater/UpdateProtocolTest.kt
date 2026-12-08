@@ -1,0 +1,527 @@
+package dev.distributish.updater
+
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import org.json.JSONObject
+import org.junit.After
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import java.net.InetSocketAddress
+import java.nio.file.Files
+import java.security.AlgorithmParameters
+import java.security.KeyPair
+import java.security.KeyPairGenerator
+import java.security.MessageDigest
+import java.security.Signature
+import java.security.spec.ECGenParameterSpec
+import java.security.spec.ECParameterSpec
+import java.util.Base64
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.concurrent.thread
+
+class UpdateProtocolTest {
+    private lateinit var server: HttpServer
+    private lateinit var keyPair: KeyPair
+    private lateinit var baseUrl: String
+    private val apk = ByteArray(180_000) { (it * 31).toByte() }
+
+    @Before
+    fun setUp() {
+        keyPair = KeyPairGenerator.getInstance("EC").apply {
+            initialize(ECGenParameterSpec("secp256r1"))
+        }.generateKeyPair()
+        server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        server.start()
+        baseUrl = "http://localhost:${server.address.port}"
+    }
+
+    @After
+    fun tearDown() {
+        server.stop(0)
+    }
+
+    @Test
+    fun checksSignatureAndDownloadsVerifiedApk() {
+        installUpdateEndpoints()
+        val protocol = UpdateProtocol(config())
+
+        val offer = protocol.check(100)
+        assertNotNull(offer)
+        val directory = Files.createTempDirectory("distributish-test").toFile()
+        val downloaded = protocol.download(offer!!, directory) { _, _ -> }
+
+        assertEquals(101, offer.build)
+        assertArrayEquals(apk, downloaded.readBytes())
+    }
+
+    @Test
+    fun rejectsManifestChangedAfterSigning() {
+        val signed = manifest()
+        val signature = sign(signed)
+        val changed = String(signed).replace("\"build\":101", "\"build\":102").toByteArray()
+        installUpdateEndpoints(changed, signature)
+
+        val error = assertThrows(UpdateException::class.java) { UpdateProtocol(config()).check(100) }
+
+        assertTrue(error.message!!.contains("signature"))
+    }
+
+    @Test
+    fun rejectsManifestForAnotherTarget() {
+        val manifest = JSONObject(String(manifest())).put("architecture", "arm64").toString().toByteArray()
+        installUpdateEndpoints(manifest, sign(manifest))
+
+        val error = assertThrows(UpdateException::class.java) { UpdateProtocol(config()).check(100) }
+
+        assertTrue(error.message!!.contains("architecture"))
+    }
+
+    @Test
+    fun returnsNoUpdateForRepositoryNoUpdateResponse() {
+        var query: String? = null
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            query = exchange.requestURI.rawQuery
+            exchange.respond(200, JSONObject().put("status", "no_update").toString().toByteArray())
+        }
+
+        val offer = UpdateProtocol(config()).check(100)
+
+        assertEquals(null, offer)
+        assertEquals("channel=stable&platform=android&architecture=universal&build=100", query)
+    }
+
+    @Test
+    fun reportsRepositoryBadRequestAndNotFoundResponses() {
+        var status = 400
+        server.createContext("/api/v1/apps/sample-app/updates") { it.respondEmpty(status) }
+        val protocol = UpdateProtocol(config())
+
+        val badRequest = assertThrows(UpdateException::class.java) { protocol.check(100) }
+        status = 404
+        val notFound = assertThrows(UpdateException::class.java) { protocol.check(100) }
+
+        assertTrue(badRequest.message!!.contains("400"))
+        assertTrue(notFound.message!!.contains("404"))
+    }
+
+    @Test
+    fun rejectsManifestSignedByAnotherKey() {
+        val otherKeyPair = generateKeyPair()
+        installUpdateEndpoints()
+        val wrongKeyConfig = config().copy(publicKeyPem = publicKeyPem(otherKeyPair))
+
+        val error = assertThrows(UpdateException::class.java) {
+            UpdateProtocol(wrongKeyConfig).check(100)
+        }
+
+        assertTrue(error.message!!.contains("signature"))
+    }
+
+    @Test
+    fun rejectsEqualAndLowerSignedBuilds() {
+        var currentManifest = manifest(100)
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            val response = JSONObject()
+                .put("status", "update")
+                .put("manifest_url", "/manifest")
+                .put("signature_url", "/signature")
+                .toString().toByteArray()
+            exchange.respond(200, response)
+        }
+        server.createContext("/manifest") { it.respond(200, currentManifest) }
+        server.createContext("/signature") { it.respond(200, sign(currentManifest)) }
+        val protocol = UpdateProtocol(config())
+
+        val equal = assertThrows(UpdateException::class.java) { protocol.check(100) }
+        currentManifest = manifest(99)
+        val lower = assertThrows(UpdateException::class.java) { protocol.check(100) }
+
+        assertTrue(equal.message!!.contains("newer"))
+        assertTrue(lower.message!!.contains("newer"))
+    }
+
+    @Test
+    fun rejectsRedirectsForManifestRequests() {
+        var redirectedRequestCount = 0
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            val response = JSONObject()
+                .put("status", "update")
+                .put("manifest_url", "/manifest-redirect")
+                .put("signature_url", "/signature")
+                .toString().toByteArray()
+            exchange.respond(200, response)
+        }
+        server.createContext("/manifest-redirect") { it.redirect(baseUrl + "/redirected-manifest") }
+        server.createContext("/redirected-manifest") { exchange ->
+            redirectedRequestCount++
+            exchange.respond(200, manifest())
+        }
+
+        val error = assertThrows(UpdateException::class.java) { UpdateProtocol(config()).check(100) }
+
+        assertTrue(error.message!!.contains("307"))
+        assertEquals(0, redirectedRequestCount)
+    }
+
+    @Test
+    fun resumesPartialDownloadWithRange() {
+        var observedRange: String? = null
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            observedRange = exchange.requestHeaders.getFirst("Range")
+            val offset = observedRange!!.removePrefix("bytes=").removeSuffix("-").toInt()
+            exchange.responseHeaders.add("Content-Range", "bytes $offset-${apk.lastIndex}/${apk.size}")
+            exchange.respond(206, apk.copyOfRange(offset, apk.size))
+        }
+        val offer = UpdateOffer(101, "sample.apk", apk.size.toLong(), sha256(apk), "/api/v1/artifacts/file/download")
+        val directory = Files.createTempDirectory("distributish-resume").toFile()
+        val partial = partialFile(directory, offer)
+        partial.writeBytes(apk.copyOfRange(0, 4_096))
+
+        val result = UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+
+        assertEquals("bytes=4096-", observedRange)
+        assertArrayEquals(apk, result.readBytes())
+    }
+
+    @Test
+    fun retriesFromOriginalArtifactUrlAndUsesFreshDirectRedirect() {
+        var originRequests = 0
+        val originRanges = mutableListOf<String?>()
+        val originQueries = mutableListOf<String?>()
+        var redirectedRange: String? = null
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            originRequests++
+            originRanges += exchange.requestHeaders.getFirst("Range")
+            originQueries += exchange.requestURI.rawQuery
+            exchange.redirect(baseUrl + "/fresh-$originRequests")
+        }
+        server.createContext("/fresh-1") { exchange ->
+            exchange.sendResponseHeaders(200, 0)
+            exchange.responseBody.use { it.write(apk, 0, 4_096) }
+        }
+        server.createContext("/fresh-2") { exchange ->
+            val offset = 4_096
+            redirectedRange = exchange.requestHeaders.getFirst("Range")
+            exchange.responseHeaders.add("Content-Range", "bytes $offset-${apk.lastIndex}/${apk.size}")
+            exchange.respond(206, apk.copyOfRange(offset, apk.size))
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-fresh-direct").toFile()
+        val protocol = UpdateProtocol(config())
+
+        assertThrows(UpdateException::class.java) { protocol.download(offer, directory) { _, _ -> } }
+        val result = protocol.download(offer, directory) { _, _ -> }
+
+        assertEquals(2, originRequests)
+        assertEquals(listOf(null, "bytes=4096-"), originRanges)
+        assertEquals(listOf("direct=1", "direct=1"), originQueries)
+        assertEquals("bytes=4096-", redirectedRange)
+        assertArrayEquals(apk, result.readBytes())
+    }
+
+    @Test
+    fun rejectsASecondArtifactRedirectHop() {
+        var secondHopRequests = 0
+        server.createContext("/api/v1/artifacts/file/download") { it.redirect(baseUrl + "/first-hop") }
+        server.createContext("/first-hop") { it.redirect(baseUrl + "/second-hop") }
+        server.createContext("/second-hop") { exchange ->
+            secondHopRequests++
+            exchange.respond(200, apk)
+        }
+        val directory = Files.createTempDirectory("distributish-second-hop").toFile()
+
+        val error = assertThrows(UpdateException::class.java) {
+            UpdateProtocol(config()).download(offer(), directory) { _, _ -> }
+        }
+
+        assertTrue(error.message!!.contains("307"))
+        assertEquals(0, secondHopRequests)
+    }
+
+    @Test
+    fun removesCorruptCompletePartialBeforeRetrying() {
+        var observedRange: String? = "unset"
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            observedRange = exchange.requestHeaders.getFirst("Range")
+            exchange.respond(200, apk)
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-corrupt-full").toFile()
+        partialFile(directory, offer).writeBytes(ByteArray(apk.size) { 7 })
+
+        val result = UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+
+        assertEquals(null, observedRange)
+        assertArrayEquals(apk, result.readBytes())
+    }
+
+    @Test
+    fun deletesNewCompleteDownloadWhenDigestDoesNotMatch() {
+        val corrupted = apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
+        server.createContext("/api/v1/artifacts/file/download") { it.respond(200, corrupted) }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-bad-download").toFile()
+        val partial = partialFile(directory, offer)
+
+        assertThrows(UpdateException::class.java) {
+            UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+        }
+
+        assertTrue(!partial.exists())
+    }
+
+    @Test
+    fun rejectsWrongContentRangeWithoutChangingPartial() {
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            exchange.responseHeaders.add("Content-Range", "bytes 0-${apk.lastIndex}/${apk.size}")
+            exchange.respond(206, apk)
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-wrong-range").toFile()
+        val partial = partialFile(directory, offer)
+        val original = apk.copyOfRange(0, 4_096)
+        partial.writeBytes(original)
+
+        val error = assertThrows(UpdateException::class.java) {
+            UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+        }
+
+        assertTrue(error.message!!.contains("range"))
+        assertArrayEquals(original, partial.readBytes())
+    }
+
+    @Test
+    fun rejectsContentLengthThatDoesNotCoverDeclaredRange() {
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            val offset = 4_096
+            exchange.responseHeaders.add("Content-Range", "bytes $offset-${apk.lastIndex}/${apk.size}")
+            exchange.respond(206, apk.copyOfRange(offset, offset + 1_024))
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-wrong-length").toFile()
+        val partial = partialFile(directory, offer)
+        partial.writeBytes(apk.copyOfRange(0, 4_096))
+
+        val error = assertThrows(UpdateException::class.java) {
+            UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+        }
+
+        assertTrue(error.message!!.contains("length"))
+        assertEquals(4_096, partial.length())
+    }
+
+    @Test
+    fun retainsShortPartialResponseForAnotherResume() {
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            val offset = exchange.requestHeaders.getFirst("Range")
+                .removePrefix("bytes=").removeSuffix("-").toInt()
+            exchange.responseHeaders.add("Content-Range", "bytes $offset-${apk.lastIndex}/${apk.size}")
+            exchange.sendResponseHeaders(206, 0)
+            exchange.responseBody.use { it.write(apk, offset, 1_024) }
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-short-range").toFile()
+        val partial = partialFile(directory, offer)
+        partial.writeBytes(apk.copyOfRange(0, 4_096))
+
+        assertThrows(UpdateException::class.java) {
+            UpdateProtocol(config()).download(offer, directory) { _, _ -> }
+        }
+
+        assertEquals(5_120, partial.length())
+        assertArrayEquals(apk.copyOfRange(0, 5_120), partial.readBytes())
+    }
+
+    @Test
+    fun isolatesCachedFilesForDifferentSignedArtifacts() {
+        val otherApk = apk.copyOf().also { it[0] = (it[0] + 1).toByte() }
+        server.createContext("/first") { it.respond(200, apk) }
+        server.createContext("/second") { it.respond(200, otherApk) }
+        val first = offer(path = "/first")
+        val second = offer(bytes = otherApk, path = "/second")
+        val directory = Files.createTempDirectory("distributish-isolated-cache").toFile()
+        val protocol = UpdateProtocol(config())
+
+        val firstFile = protocol.download(first, directory) { _, _ -> }
+        val secondFile = protocol.download(second, directory) { _, _ -> }
+
+        assertTrue(firstFile != secondFile)
+        assertArrayEquals(apk, firstFile.readBytes())
+        assertArrayEquals(otherApk, secondFile.readBytes())
+    }
+
+    @Test
+    fun serializesConcurrentDownloadsOfTheSameArtifact() {
+        val requests = AtomicInteger()
+        server.createContext("/api/v1/artifacts/file/download") { exchange ->
+            requests.incrementAndGet()
+            exchange.respond(200, apk)
+        }
+        val offer = offer()
+        val directory = Files.createTempDirectory("distributish-concurrent").toFile()
+        val start = CountDownLatch(1)
+        val results = arrayOfNulls<ByteArray>(2)
+        val errors = arrayOfNulls<Throwable>(2)
+        val workers = (0..1).map { index ->
+            thread {
+                start.await()
+                try {
+                    results[index] = UpdateProtocol(config()).download(offer, directory) { _, _ -> }.readBytes()
+                } catch (error: Throwable) {
+                    errors[index] = error
+                }
+            }
+        }
+
+        start.countDown()
+        workers.forEach { it.join() }
+
+        assertEquals(listOf(null, null), errors.toList())
+        assertArrayEquals(apk, results[0])
+        assertArrayEquals(apk, results[1])
+        assertEquals(1, requests.get())
+    }
+
+    @Test
+    fun rejectsFractionalJsonNumbersEvenWhenNumericallyIntegral() {
+        val manifest = String(manifest()).replace("\"build\":101", "\"build\":101.0").toByteArray()
+        installUpdateEndpoints(manifest, sign(manifest))
+
+        val error = assertThrows(UpdateException::class.java) { UpdateProtocol(config()).check(100) }
+
+        assertTrue(error.message!!.contains("integer"))
+    }
+
+    @Test
+    fun identifiesP256ByAllCurveParameters() {
+        val parameters = AlgorithmParameters.getInstance("EC").apply {
+            init(ECGenParameterSpec("secp256r1"))
+        }.getParameterSpec(ECParameterSpec::class.java)
+        val different = ECParameterSpec(
+            parameters.curve,
+            parameters.generator,
+            parameters.order,
+            parameters.cofactor + 1,
+        )
+
+        assertTrue(matchesP256(parameters, parameters))
+        assertTrue(!matchesP256(different, parameters))
+    }
+
+    @Test
+    fun rejectsEmulatorGatewayAsAnInsecureBaseUrl() {
+        val unsafe = config().copy(baseUrl = "http://10.0.2.2:${server.address.port}")
+
+        assertThrows(IllegalArgumentException::class.java) { UpdateProtocol(unsafe) }
+    }
+
+    private fun installUpdateEndpoints(
+        manifest: ByteArray = manifest(),
+        signature: ByteArray = sign(manifest),
+    ) {
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            val response = JSONObject()
+                .put("status", "update")
+                .put("manifest_url", "/api/v1/releases/release/manifest.json")
+                .put("signature_url", "/api/v1/releases/release/manifest.sig")
+                .toString().toByteArray()
+            exchange.respond(200, response)
+        }
+        server.createContext("/api/v1/releases/release/manifest.json") { it.respond(200, manifest) }
+        server.createContext("/api/v1/releases/release/manifest.sig") { it.respond(200, signature) }
+        server.createContext("/api/v1/artifacts/file/download") { it.respond(200, apk) }
+    }
+
+    private fun manifest(build: Long = 101): ByteArray = JSONObject()
+        .put("schema_version", 1)
+        .put("release_id", "release")
+        .put("kind", "installer")
+        .put("app_id", "sample-app")
+        .put("channel", "stable")
+        .put("platform", "android")
+        .put("architecture", "universal")
+        .put("build", build)
+        .put("full", JSONObject()
+            .put("id", "file")
+            .put("url", "/api/v1/artifacts/file/download")
+            .put("file_name", "sample.apk")
+            .put("length", apk.size)
+            .put("sha256", sha256(apk)))
+        .toString().toByteArray()
+
+    private fun offer(
+        bytes: ByteArray = apk,
+        path: String = "/api/v1/artifacts/file/download",
+    ) = UpdateOffer(101, "sample.apk", bytes.size.toLong(), sha256(bytes), path)
+
+    private fun partialFile(directory: java.io.File, offer: UpdateOffer) = directory.resolve(
+        "${offer.build}-${offer.sha256.lowercase()}.apk.part",
+    )
+
+    private fun config() = UpdateConfig(
+        baseUrl = baseUrl,
+        appId = "sample-app",
+        publicKeyPem = publicKeyPem(),
+    )
+
+    private fun publicKeyPem(pair: KeyPair = keyPair): String {
+        val body = Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(pair.public.encoded)
+        return "-----BEGIN PUBLIC KEY-----\n$body\n-----END PUBLIC KEY-----"
+    }
+
+    private fun generateKeyPair(): KeyPair = KeyPairGenerator.getInstance("EC").apply {
+        initialize(ECGenParameterSpec("secp256r1"))
+    }.generateKeyPair()
+
+    private fun sign(bytes: ByteArray): ByteArray {
+        val der = Signature.getInstance("SHA256withECDSA").run {
+            initSign(keyPair.private)
+            update(bytes)
+            sign()
+        }
+        return derToP1363(der)
+    }
+
+    private fun derToP1363(der: ByteArray): ByteArray {
+        var offset = 2
+        check(der[0] == 0x30.toByte())
+        check(der[offset++] == 0x02.toByte())
+        val rLength = der[offset++].toInt()
+        val r = der.copyOfRange(offset, offset + rLength)
+        offset += rLength
+        check(der[offset++] == 0x02.toByte())
+        val sLength = der[offset++].toInt()
+        val s = der.copyOfRange(offset, offset + sLength)
+        return normalizeInteger(r) + normalizeInteger(s)
+    }
+
+    private fun normalizeInteger(value: ByteArray): ByteArray {
+        val unsigned = value.dropWhile { it == 0.toByte() }.toByteArray()
+        check(unsigned.size <= 32)
+        return ByteArray(32 - unsigned.size) + unsigned
+    }
+
+    private fun sha256(bytes: ByteArray): String =
+        MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02X".format(it) }
+
+    private fun HttpExchange.respond(status: Int, content: ByteArray) {
+        sendResponseHeaders(status, content.size.toLong())
+        responseBody.use { it.write(content) }
+    }
+
+    private fun HttpExchange.respondEmpty(status: Int) {
+        sendResponseHeaders(status, -1)
+        close()
+    }
+
+    private fun HttpExchange.redirect(location: String) {
+        responseHeaders.add("Location", location)
+        respondEmpty(307)
+    }
+}
