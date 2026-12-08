@@ -13,21 +13,21 @@ internal object ApkIdentity {
     fun verifyCandidate(context: Context, apk: File, expectedBuild: Long) {
         val manager = context.packageManager
         val candidate = archiveInfo(manager, apk)
-            ?: throw UpdateException("下载的文件不是可安装的 APK。")
+            ?: throw UpdateException("Invalid APK archive", R.string.distributish_update_invalid_apk)
         if (candidate.packageName != context.packageName) {
-            throw UpdateException("APK 包名与当前应用不匹配。")
+            throw UpdateException("APK package name mismatch", R.string.distributish_update_wrong_package)
         }
         val installed = packageInfo(context, context.packageName)
         val candidateBuild = buildOf(candidate)
         if (candidateBuild != expectedBuild || candidateBuild <= buildOf(installed)) {
-            throw UpdateException("APK 的 versionCode 必须等于清单中的 build，并高于已安装版本。")
+            throw UpdateException("APK versionCode mismatch", R.string.distributish_update_wrong_build)
         }
         if (candidate.applicationInfo?.minSdkVersion?.let { it > Build.VERSION.SDK_INT } == true) {
-            throw UpdateException("此 APK 需要更高版本的 Android。")
+            throw UpdateException("APK requires newer Android", R.string.distributish_update_min_sdk)
         }
 
         if (!hasCompatibleSigningIdentity(installed, candidate)) {
-            throw UpdateException("APK 签名证书与当前应用不兼容。")
+            throw UpdateException("APK signing certificate mismatch", R.string.distributish_update_wrong_signer)
         }
     }
 

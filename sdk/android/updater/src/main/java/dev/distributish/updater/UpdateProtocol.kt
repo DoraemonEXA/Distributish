@@ -30,15 +30,35 @@ public data class UpdateOffer(
     val length: Long,
     val sha256: String,
     internal val artifactPath: String,
-)
+) {
+    internal var verificationOwner: Any? = null
+        private set
+
+    internal fun markVerified(owner: Any) {
+        verificationOwner = owner
+    }
+}
 
 /** A network, protocol, signature, or artifact-integrity failure. */
-public class UpdateException(message: String, cause: Throwable? = null) : IOException(message, cause)
+public class UpdateException private constructor(
+    message: String,
+    cause: Throwable?,
+    internal val messageResource: Int?,
+    internal val httpStatus: Int?,
+) : IOException(message, cause) {
+    public constructor(message: String, cause: Throwable? = null) : this(message, cause, null, null)
+
+    internal constructor(message: String, messageResource: Int, httpStatus: Int? = null)
+        : this(message, null, messageResource, httpStatus)
+}
 
 /** Blocking signed-protocol client. The SDK invokes it on its worker executor. */
 internal class UpdateProtocol(private val config: UpdateConfig) {
     private val baseUri = URI(config.baseUrl.trimEnd('/') + "/").also(::validateBaseUri)
     private val manifestPublicKey = parsePublicKey(config.publicKeyPem)
+    private val verificationOwner = Any()
+
+    fun owns(offer: UpdateOffer): Boolean = offer.verificationOwner === verificationOwner
 
     fun check(installedBuild: Long): UpdateOffer? = translateFailures("无法完成更新检查，请检查网络连接后重试。") {
         require(installedBuild >= 0) { "Installed build must not be negative" }
@@ -73,8 +93,7 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         if (offer.build < 0 || offer.length <= 0 || !SHA256_PATTERN.matches(offer.sha256)) {
             throw UpdateException("Update offer is invalid")
         }
-        val cacheName = "${offer.build}-${offer.sha256.lowercase(Locale.ROOT)}.apk"
-        val completed = File(directory, cacheName)
+        val (completed, partial) = downloadFiles(offer, directory)
         val lock = DOWNLOAD_LOCKS.computeIfAbsent(completed.canonicalPath) { Any() }
         synchronized(lock) {
             if (completed.matches(offer)) {
@@ -85,7 +104,6 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
                 throw UpdateException("Invalid cached APK could not be removed")
             }
 
-            val partial = File(directory, completed.name + ".part")
             if (partial.length() >= offer.length) {
                 if (partial.length() == offer.length && partial.matches(offer)) {
                     if (!partial.renameTo(completed)) throw UpdateException("Could not finish the APK download")
@@ -100,10 +118,28 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
                 if (partial.length() >= offer.length && !partial.delete()) {
                     throw UpdateException("Invalid downloaded APK could not be removed")
                 }
-                throw UpdateException("Downloaded APK failed integrity verification")
+                throw UpdateException("Downloaded APK failed integrity verification", R.string.distributish_update_integrity)
             }
             if (!partial.renameTo(completed)) throw UpdateException("Could not finish the APK download")
             completed
+        }
+    }
+
+    fun downloadFiles(offer: UpdateOffer, directory: File): List<File> {
+        val completed = File(directory, "${offer.build}-${offer.sha256.lowercase(Locale.ROOT)}.apk")
+        return listOf(completed, File(directory, completed.name + ".part"))
+    }
+
+    fun pruneDownloads(directory: File, preserveFiles: Collection<File>, throughBuild: Long = Long.MAX_VALUE) {
+        val preservedPaths = preserveFiles.mapTo(HashSet()) { it.toPath().toAbsolutePath().normalize() }
+        directory.listFiles()?.forEach { candidate ->
+            val match = UPDATER_DOWNLOAD_PATTERN.matchEntire(candidate.name) ?: return@forEach
+            val build = match.groupValues[1].toLongOrNull() ?: return@forEach
+            if (build <= throughBuild && candidate.isFile &&
+                candidate.toPath().toAbsolutePath().normalize() !in preservedPaths
+            ) {
+                candidate.delete()
+            }
         }
     }
 
@@ -126,7 +162,9 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         if (!SHA256_PATTERN.matches(sha256)) throw UpdateException("Manifest APK digest is invalid")
         val artifactPath = full.requireString("url")
         sameSiteUrl(artifactPath)
-        return UpdateOffer(build, fileName, length, sha256, artifactPath)
+        return UpdateOffer(build, fileName, length, sha256, artifactPath).also {
+            it.markVerified(verificationOwner)
+        }
     }
 
     private fun downloadArtifact(offer: UpdateOffer, partial: File, progress: (Long, Long) -> Unit) {
@@ -227,11 +265,11 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         }
 
     private fun verifySignature(manifest: ByteArray, signature: ByteArray) {
-        if (signature.size != 64) throw UpdateException("Manifest signature must contain 64 bytes")
+        if (signature.size != 64) throw UpdateException("Manifest signature must contain 64 bytes", R.string.distributish_update_manifest_signature)
         val verifier = Signature.getInstance("SHA256withECDSA")
         verifier.initVerify(manifestPublicKey)
         verifier.update(manifest)
-        if (!verifier.verify(p1363ToDer(signature))) throw UpdateException("Manifest signature is invalid")
+        if (!verifier.verify(p1363ToDer(signature))) throw UpdateException("Manifest signature is invalid", R.string.distributish_update_manifest_signature)
     }
 
     private fun sameSiteUrl(path: String): URL {
@@ -257,13 +295,13 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
 
     private fun httpFailure(connection: HttpURLConnection, discovery: Boolean = false): UpdateException {
         val status = connection.responseCode
-        val message = when (status) {
-            400 -> "更新请求无效，请核对应用 ID、渠道和版本配置。"
-            404 -> if (discovery) "此应用不存在或尚未发布安装包。" else "此发布的文件已不可用，请重新检查更新。"
-            503 -> "更新服务暂时不可用，请稍后重试。"
-            else -> "更新服务未能完成请求。"
+        val messageResource = when (status) {
+            400 -> R.string.distributish_update_invalid_request
+            404 -> if (discovery) R.string.distributish_update_unpublished else R.string.distributish_update_withdrawn
+            503 -> R.string.distributish_update_service_unavailable
+            else -> R.string.distributish_update_http_error
         }
-        return UpdateException("$message (HTTP $status)")
+        return UpdateException("Update service returned HTTP $status", messageResource, status)
     }
 
     private fun File.matches(offer: UpdateOffer): Boolean {
@@ -293,6 +331,7 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         val SHA256_PATTERN = Regex("^[0-9A-F]{64}$")
         val LOCAL_HOSTS = setOf("localhost", "127.0.0.1", "::1")
         val CONTENT_RANGE_PATTERN = Regex("bytes ([0-9]+)-([0-9]+)/([0-9]+)")
+        val UPDATER_DOWNLOAD_PATTERN = Regex("^(0|[1-9][0-9]*)-[0-9a-f]{64}\\.apk(?:\\.part)?$")
         val DOWNLOAD_LOCKS = ConcurrentHashMap<String, Any>()
         val P256_PARAMETERS: ECParameterSpec by lazy {
             AlgorithmParameters.getInstance("EC").apply {

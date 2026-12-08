@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="distributish_update_available_title">Update available</string>
+    <string name="distributish_update_available_message">Build %1$d is ready to install (%2$s).</string>
+    <string name="distributish_update_download">Download update</string>
+    <string name="distributish_update_later">Later</string>
+    <string name="distributish_update_current_title">App is up to date</string>
+    <string name="distributish_update_current_message">You already have the latest version.</string>
+    <string name="distributish_update_check_failed_title">Couldn’t check for updates</string>
+    <string name="distributish_update_check_failed_message">Check your network connection and try again.</string>
+    <string name="distributish_update_retry">Retry</string>
+    <string name="distributish_update_install_failed_title">Couldn’t install update</string>
+    <string name="distributish_update_install_failed_message">The update couldn’t be downloaded or verified.</string>
+    <string name="distributish_update_check_again">Check again</string>
+    <string name="distributish_update_downloading_title">Downloading update</string>
+    <string name="distributish_update_progress">%1$d%%</string>
+    <string name="distributish_update_error_with_http_status">%1$s (HTTP %2$d)</string>
+    <string name="distributish_update_invalid_request">Check the app ID, channel, and build in the update configuration.</string>
+    <string name="distributish_update_unpublished">This app has no published installer at this address.</string>
+    <string name="distributish_update_withdrawn">This release is no longer available. Check for updates again.</string>
+    <string name="distributish_update_service_unavailable">The update service is temporarily unavailable. Try again later.</string>
+    <string name="distributish_update_http_error">The update service couldn’t complete the request.</string>
+    <string name="distributish_update_manifest_signature">The update manifest’s signature could not be verified.</string>
+    <string name="distributish_update_integrity">The downloaded file doesn’t match the signed update manifest.</string>
+    <string name="distributish_update_invalid_apk">The downloaded file is not an installable APK.</string>
+    <string name="distributish_update_wrong_package">The APK is for a different app.</string>
+    <string name="distributish_update_wrong_build">The APK must match the advertised build and be newer than the installed app.</string>
+    <string name="distributish_update_min_sdk">This APK requires a newer version of Android.</string>
+    <string name="distributish_update_wrong_signer">The APK’s signing certificate is incompatible with the installed app.</string>
+    <string name="distributish_update_install_failed">Installation was canceled or failed.</string>
+    <string name="distributish_update_install_permission_denied">Permission to install updates from this app wasn’t granted.</string>
+    <string name="distributish_update_install_settings_missing">This device can’t open the install source settings.</string>
+    <string name="distributish_update_install_start_failed">Couldn’t start the update installation.</string>
+    <string name="distributish_update_confirmation_missing">The system didn’t provide an installation confirmation screen.</string>
+    <string name="distributish_update_install_preparing">Preparing the update…</string>
+    <string name="distributish_update_install_waiting">Confirm the update on the system screen.</string>
+</resources>

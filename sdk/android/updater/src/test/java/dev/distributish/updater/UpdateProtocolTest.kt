@@ -6,6 +6,7 @@ import org.json.JSONObject
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -58,6 +59,45 @@ class UpdateProtocolTest {
 
         assertEquals(101, offer.build)
         assertArrayEquals(apk, downloaded.readBytes())
+    }
+
+    @Test
+    fun ownsGenuineOfferReturnedByProtocol() {
+        installUpdateEndpoints()
+        val protocol = UpdateProtocol(config())
+
+        val offer = protocol.check(100)!!
+
+        assertTrue(protocol.owns(offer))
+    }
+
+    @Test
+    fun doesNotOwnFabricatedOffer() {
+        val protocol = UpdateProtocol(config())
+        val offer = UpdateOffer(101, "sample.apk", apk.size.toLong(), sha256(apk), "/download")
+
+        assertFalse(protocol.owns(offer))
+    }
+
+    @Test
+    fun copyingGenuineOfferDropsVerification() {
+        installUpdateEndpoints()
+        val protocol = UpdateProtocol(config())
+
+        val copy = protocol.check(100)!!.copy()
+
+        assertFalse(protocol.owns(copy))
+    }
+
+    @Test
+    fun anotherProtocolDoesNotOwnGenuineOffer() {
+        installUpdateEndpoints()
+        val source = UpdateProtocol(config())
+        val other = UpdateProtocol(config())
+
+        val offer = source.check(100)!!
+
+        assertFalse(other.owns(offer))
     }
 
     @Test
@@ -357,6 +397,52 @@ class UpdateProtocolTest {
     }
 
     @Test
+    fun prunesOnlyStaleUpdaterDownloads() {
+        val directory = Files.createTempDirectory("distributish-prune-cache").toFile()
+        val active = offer()
+        val activeApk = cachedFile(directory, active)
+        val activePartial = partialFile(directory, active)
+        val pending = directory.resolve("102-${"A".repeat(64).lowercase()}.apk")
+        val staleApk = directory.resolve("99-${"B".repeat(64).lowercase()}.apk")
+        val stalePartial = directory.resolve(staleApk.name + ".part")
+        val unrelated = directory.resolve("host-owned.apk")
+        val malformed = directory.resolve("099-${"C".repeat(64).lowercase()}.apk")
+        val updaterNamedDirectory = directory.resolve("103-${"D".repeat(64).lowercase()}.apk")
+        listOf(activeApk, activePartial, pending, staleApk, stalePartial, unrelated, malformed)
+            .forEach { it.writeBytes(byteArrayOf(1)) }
+        updaterNamedDirectory.mkdir()
+
+        UpdateProtocol(config()).pruneDownloads(
+            directory,
+            setOf(activeApk, activePartial, pending),
+        )
+
+        assertTrue(activeApk.exists())
+        assertTrue(activePartial.exists())
+        assertTrue(pending.exists())
+        assertTrue(!staleApk.exists())
+        assertTrue(!stalePartial.exists())
+        assertTrue(unrelated.exists())
+        assertTrue(malformed.exists())
+        assertTrue(updaterNamedDirectory.exists())
+    }
+
+    @Test
+    fun prunesInstalledBuildsWithoutDiscardingANewerResumableDownload() {
+        val directory = Files.createTempDirectory("distributish-installed-cache").toFile()
+        try {
+            val installed = offer()
+            cachedFile(directory, installed).createNewFile()
+            partialFile(directory, installed).createNewFile()
+            val resumable = partialFile(directory, installed.copy(build = installed.build + 1)).apply { createNewFile() }
+            UpdateProtocol(config()).pruneDownloads(directory, emptyList(), throughBuild = installed.build)
+            assertEquals(setOf(resumable), directory.listFiles()!!.toSet())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun serializesConcurrentDownloadsOfTheSameArtifact() {
         val requests = AtomicInteger()
         server.createContext("/api/v1/artifacts/file/download") { exchange ->
@@ -462,6 +548,10 @@ class UpdateProtocolTest {
 
     private fun partialFile(directory: java.io.File, offer: UpdateOffer) = directory.resolve(
         "${offer.build}-${offer.sha256.lowercase()}.apk.part",
+    )
+
+    private fun cachedFile(directory: java.io.File, offer: UpdateOffer) = directory.resolve(
+        "${offer.build}-${offer.sha256.lowercase()}.apk",
     )
 
     private fun config() = UpdateConfig(

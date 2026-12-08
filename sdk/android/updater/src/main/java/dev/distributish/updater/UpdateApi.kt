@@ -2,7 +2,9 @@ package dev.distributish.updater
 
 import android.app.Activity
 import android.app.AlertDialog
+import android.app.Application
 import android.content.Context
+import android.text.format.Formatter
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
@@ -12,6 +14,7 @@ import android.os.Looper
 import java.io.File
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 public data class UpdateConfig(
     val baseUrl: String,
@@ -47,11 +50,10 @@ public class DistributishUpdater(
     private val checkLock = Any()
     private var checkInProgress = false
     private val checkCallbacks = mutableListOf<(UpdateCheckResult) -> Unit>()
-    private val promptVisible = AtomicBoolean()
-    private val downloadInProgress = AtomicBoolean()
 
     init {
         UpdateInstallState.finishCompletedUpdate(appContext)
+        UpdateActivityCoordinator.register(appContext as Application)
     }
 
     public fun check(callback: (UpdateCheckResult) -> Unit) {
@@ -63,6 +65,12 @@ public class DistributishUpdater(
         EXECUTOR.execute {
             val result = try {
                 val installedBuild = ApkIdentity.installedBuild(appContext)
+                // These builds cannot be active offers, even when discovery is offline.
+                protocol.pruneDownloads(
+                    File(appContext.filesDir, UPDATE_DIRECTORY),
+                    listOfNotNull(UpdateInstallState.pendingApk(appContext)),
+                    throughBuild = installedBuild,
+                )
                 protocol.check(installedBuild)?.let(UpdateCheckResult::Available)
                     ?: UpdateCheckResult.NoUpdate
             } catch (error: Throwable) {
@@ -83,51 +91,95 @@ public class DistributishUpdater(
         trigger: UpdateTrigger = UpdateTrigger.MANUAL,
         callback: (UpdateCheckResult) -> Unit = {},
     ) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { checkAndPrompt(activity, trigger, callback) }
+            return
+        }
+        UpdateActivityCoordinator.observeIfResumed(activity)
+        if (UpdateInstallState.hasPendingInstall(appContext)) {
+            UpdateActivityCoordinator.continuePendingInstall(force = trigger == UpdateTrigger.MANUAL)
+        }
         check { result ->
             callback(result)
-            if (activity.isFinishing || activity.isDestroyed) return@check
+            val host = UpdateActivityCoordinator.currentActivity() ?: return@check
+            if (UpdateInstallState.hasPendingInstall(appContext)) return@check
             when (result) {
                 is UpdateCheckResult.Available -> {
                     if (trigger == UpdateTrigger.AUTOMATIC && isDeferred(result.offer.build)) return@check
-                    showOffer(activity, result.offer)
+                    showOffer(host, result.offer)
                 }
                 UpdateCheckResult.NoUpdate -> if (trigger == UpdateTrigger.MANUAL) {
-                    AlertDialog.Builder(activity)
-                        .setTitle("检查更新")
-                        .setMessage("当前已是最新版本。")
+                    AlertDialog.Builder(host)
+                        .setTitle(R.string.distributish_update_current_title)
+                        .setMessage(R.string.distributish_update_current_message)
                         .setPositiveButton(android.R.string.ok, null)
-                        .show()
+                        .create()
+                        .showOwnedBy(host)
                 }
                 is UpdateCheckResult.Failed -> if (trigger == UpdateTrigger.MANUAL) {
-                    AlertDialog.Builder(activity)
-                        .setTitle("无法检查更新")
-                        .setMessage(result.error.message ?: "请检查网络连接后重试。")
-                        .setPositiveButton("重试") { _, _ -> checkAndPrompt(activity, trigger, callback) }
+                    AlertDialog.Builder(host)
+                        .setTitle(R.string.distributish_update_check_failed_title)
+                        .setMessage(failureMessage(
+                            host,
+                            R.string.distributish_update_check_failed_message,
+                            result.error,
+                        ))
+                        .setPositiveButton(R.string.distributish_update_retry) { _, _ ->
+                            checkAndPrompt(host, trigger, callback)
+                        }
                         .setNegativeButton(android.R.string.cancel, null)
-                        .show()
+                        .create()
+                        .showOwnedBy(host)
                 }
             }
         }
     }
 
     private fun showOffer(activity: Activity, offer: UpdateOffer) {
-        if (!promptVisible.compareAndSet(false, true)) return
+        if (DOWNLOAD_IN_PROGRESS.get()) return
+        if (!PROMPT_VISIBLE.compareAndSet(false, true)) return
         val dialog = AlertDialog.Builder(activity)
-            .setTitle("发现新版本")
-            .setMessage("构建 ${offer.build} 已可安装（${formatSize(offer.length)}）。")
-            .setPositiveButton("下载更新") { _, _ -> downloadAndInstall(activity, offer) }
-            .setNegativeButton("稍后") { _, _ -> defer(offer.build) }
+            .setTitle(R.string.distributish_update_available_title)
+            .setMessage(activity.getString(
+                R.string.distributish_update_available_message,
+                offer.build,
+                Formatter.formatShortFileSize(activity, offer.length),
+            ))
+            .setPositiveButton(R.string.distributish_update_download) { _, _ ->
+                downloadAndInstall(activity, offer)
+            }
+            .setNegativeButton(R.string.distributish_update_later) { _, _ -> defer(offer.build) }
             .create()
-        dialog.setOnDismissListener { promptVisible.set(false) }
-        dialog.show()
+        dialog.showOwnedBy(activity) { PROMPT_VISIBLE.set(false) }
     }
 
-    private fun downloadAndInstall(activity: Activity, offer: UpdateOffer) {
-        if (!downloadInProgress.compareAndSet(false, true)) return
-        val progress = DownloadProgressDialog(activity).also { it.show() }
+    /**
+     * Downloads and installs an offer returned by [check].
+     *
+     * Returns false if the offer did not come from this updater, another update is already in
+     * progress, or an install is pending. The transfer continues across Activity recreation.
+     */
+    public fun downloadAndInstall(activity: Activity, offer: UpdateOffer): Boolean {
+        if (Looper.myLooper() != Looper.getMainLooper() || !activity.isActive()) return false
+        if (!protocol.owns(offer)) return false
+        UpdateActivityCoordinator.observeIfResumed(activity)
+        if (UpdateActivityCoordinator.currentActivity() !== activity) return false
+        if (UpdateInstallState.hasPendingInstall(appContext)) {
+            UpdateActivityCoordinator.continuePendingInstall(force = true)
+            return false
+        }
+        if (!DOWNLOAD_IN_PROGRESS.compareAndSet(false, true)) return false
+        val directory = File(appContext.filesDir, UPDATE_DIRECTORY)
+        val progress = DownloadProgressDialog(activity)
+        val progressRef = AtomicReference(progress)
+        if (!progress.show { progressRef.compareAndSet(progress, null) }) {
+            progressRef.set(null)
+            DOWNLOAD_IN_PROGRESS.set(false)
+            return false
+        }
         EXECUTOR.execute {
             try {
-                val directory = File(appContext.filesDir, UPDATE_DIRECTORY)
+                pruneDownloads(offer)
                 var lastProgressAt = 0L
                 var lastPercent = -1
                 val apk = protocol.download(offer, directory) { downloaded, total ->
@@ -137,7 +189,7 @@ public class DistributishUpdater(
                         lastPercent = percent
                         lastProgressAt = now
                         mainHandler.post {
-                            if (activity.isActive() && progress.isShowing) progress.update(percent)
+                            progressRef.get()?.takeIf { it.isShowing }?.update(percent)
                         }
                     }
                 }
@@ -147,29 +199,37 @@ public class DistributishUpdater(
                     apk.delete()
                     throw invalid
                 }
+                val reserved = UpdateInstallState.tryMarkPending(appContext, apk, offer.build)
+                if (!reserved) throw UpdateException("Could not reserve the update for installation")
+                pruneDownloads()
                 mainHandler.post {
-                    downloadInProgress.set(false)
-                    if (activity.isActive() && progress.isShowing) progress.dismiss()
-                    if (activity.isActive()) {
-                        UpdateInstallState.markPending(appContext, apk, offer.build)
-                        UpdateInstallActivity.launch(activity, apk, offer.build)
-                    }
+                    DOWNLOAD_IN_PROGRESS.set(false)
+                    progressRef.getAndSet(null)?.dismiss()
+                    UpdateActivityCoordinator.continuePendingInstall()
                 }
             } catch (error: Throwable) {
                 mainHandler.post {
-                    downloadInProgress.set(false)
-                    if (activity.isActive() && progress.isShowing) progress.dismiss()
-                    if (activity.isActive()) {
-                        AlertDialog.Builder(activity)
-                            .setTitle("无法安装更新")
-                            .setMessage(error.message ?: "下载的安装包未通过验证。")
-                            .setPositiveButton("重新检查") { _, _ -> checkAndPrompt(activity, UpdateTrigger.MANUAL) }
+                    DOWNLOAD_IN_PROGRESS.set(false)
+                    progressRef.getAndSet(null)?.dismiss()
+                    UpdateActivityCoordinator.currentActivity()?.let { host ->
+                        AlertDialog.Builder(host)
+                            .setTitle(R.string.distributish_update_install_failed_title)
+                            .setMessage(failureMessage(
+                                host,
+                                R.string.distributish_update_install_failed_message,
+                                error,
+                            ))
+                            .setPositiveButton(R.string.distributish_update_check_again) { _, _ ->
+                                checkAndPrompt(host, UpdateTrigger.MANUAL)
+                            }
                             .setNegativeButton(android.R.string.cancel, null)
-                            .show()
+                            .create()
+                            .showOwnedBy(host)
                     }
                 }
             }
         }
+        return true
     }
 
     private fun isDeferred(build: Long): Boolean {
@@ -182,13 +242,23 @@ public class DistributishUpdater(
             .putLong(DEFERRED_AT, System.currentTimeMillis()).apply()
     }
 
-    private fun formatSize(bytes: Long): String = when {
-        bytes >= 1024 * 1024 -> "%.1f MiB".format(bytes / (1024.0 * 1024.0))
-        bytes >= 1024 -> "%.1f KiB".format(bytes / 1024.0)
-        else -> "$bytes B"
+    private fun pruneDownloads(activeOffer: UpdateOffer? = null) {
+        // The application-wide download slot must be held so this preservation snapshot cannot
+        // race another updater instance starting or completing a transfer.
+        val directory = File(appContext.filesDir, UPDATE_DIRECTORY)
+        val preserved = buildList {
+            activeOffer?.let { addAll(protocol.downloadFiles(it, directory)) }
+            UpdateInstallState.pendingApk(appContext)?.let(::add)
+        }
+        protocol.pruneDownloads(directory, preserved)
     }
 
-    private fun Activity.isActive(): Boolean = !isFinishing && !isDestroyed
+    private fun failureMessage(activity: Activity, messageId: Int, error: Throwable): String {
+        val failure = error as? UpdateException
+        val message = activity.getString(failure?.messageResource ?: messageId)
+        val status = failure?.httpStatus ?: return message
+        return activity.getString(R.string.distributish_update_error_with_http_status, message, status)
+    }
 
     private companion object {
         const val PREFERENCES = "dev.distributish.updater"
@@ -197,17 +267,21 @@ public class DistributishUpdater(
         const val DEFERRED_AT = "deferred_at"
         const val DEFER_DURATION_MS = 24L * 60 * 60 * 1000
         val EXECUTOR = Executors.newCachedThreadPool()
+        val PROMPT_VISIBLE = AtomicBoolean()
+        val DOWNLOAD_IN_PROGRESS = AtomicBoolean()
     }
 }
 
-private class DownloadProgressDialog(activity: Activity) {
+private class DownloadProgressDialog(private val activity: Activity) {
     private val bar = ProgressBar(activity, null, android.R.attr.progressBarStyleHorizontal).apply {
         max = 100
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
-    private val label = TextView(activity).apply { text = "0%" }
+    private val label = TextView(activity).apply {
+        text = activity.getString(R.string.distributish_update_progress, 0)
+    }
     private val dialog = AlertDialog.Builder(activity)
-        .setTitle("正在下载更新")
+        .setTitle(R.string.distributish_update_downloading_title)
         .setView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
@@ -220,13 +294,15 @@ private class DownloadProgressDialog(activity: Activity) {
 
     val isShowing: Boolean get() = dialog.isShowing
 
-    fun show() = dialog.show()
+    fun show(onDismiss: () -> Unit): Boolean = dialog.showOwnedBy(activity, onDismiss)
 
     fun update(percent: Int) {
         val value = percent.coerceIn(0, 100)
         bar.progress = value
-        label.text = "$value%"
+        label.text = label.context.getString(R.string.distributish_update_progress, value)
     }
 
-    fun dismiss() = dialog.dismiss()
+    fun dismiss() {
+        if (dialog.isShowing) dialog.dismiss()
+    }
 }

@@ -34,5 +34,5 @@ tasks.named("preBuild") {
 }
 
 dependencies {
-    implementation("distributish:apk-updater:0.1.0")
+    implementation("distributish:apk-updater:0.1.1")
 }

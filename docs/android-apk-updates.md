@@ -72,7 +72,11 @@ Set-Location ./sdk/android
 
 生成的 Maven 仓库位于 `sdk/android/build/maven`。也可以把整个目录复制给其他项目使用。接入应用在 `settings.gradle.kts` 中加入仓库，再在应用模块的 `build.gradle.kts` 中声明依赖。若应用也发布到 Google Play，仅在官网分发构建的依赖配置中引入此包，例如已有 `direct` 产品风味时用 `directImplementation`。[Play 安装权限政策](https://support.google.com/googleplay/android-developer/answer/12085295)
 
-从 `sdk/android` 打包交付物可运行 `Compress-Archive -Path ./build/maven/distributish -DestinationPath ./build/apk-updater-0.1.0-maven.zip -Force`。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。
+在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.1.1。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入 0.1.0 的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
+
+```powershell
+tar.exe -a -cf ./build/apk-updater-0.1.1-maven.zip -C ./build/maven distributish/apk-updater/0.1.1
+```
 
 ```kotlin
 dependencyResolutionManagement {
@@ -88,7 +92,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("distributish:apk-updater:0.1.0")
+    implementation("distributish:apk-updater:0.1.1")
 }
 ```
 
@@ -155,13 +159,16 @@ updater.checkAndPrompt(
 
 用户选择“稍后”后，同一目标 build 的自动提示会暂停 24 小时。手动检查不受这个间隔限制。进入“允许来自此来源”设置后返回应用时，SDK 会重新检查授权并继续当前安装流程。
 
-设置页只需显示更新状态时使用 `check()`。需要启动默认的下载和安装交互时调用 `checkAndPrompt()`。
+自定义提示界面时，使用 `check()` 获取已验签的更新。保存返回的 `offer`，在用户点击下载时，将它和当前 Activity 传给同一个 updater 实例。
 
 ```kotlin
 updater.check { result ->
     when (result) {
         is UpdateCheckResult.Available -> {
-            val targetBuild = result.offer.build
+            downloadButton.text = "下载 build ${result.offer.build}"
+            downloadButton.setOnClickListener {
+                updater.downloadAndInstall(this, result.offer)
+            }
         }
         UpdateCheckResult.NoUpdate -> Unit
         is UpdateCheckResult.Failed -> Unit
@@ -169,9 +176,7 @@ updater.check { result ->
 }
 ```
 
-回调在主线程执行。每个界面应复用同一个 `DistributishUpdater` 实例，避免并发弹出多个更新流程。
-
-SDK 在内部使用共享工作线程。宿主可以在 Activity 或应用中持有实例，显示提示时传入当前可用的 Activity。
+回调在主线程执行。`downloadAndInstall()` 在主线程调用，返回 `true` 表示已接受下载。SDK 在应用进程内共用下载和安装状态。旋转屏幕时下载继续，安装会从恢复到前台的 Activity 接续。Android 准备安装期间切到后台，用户返回应用后可继续系统确认。默认界面提供英文和简体中文资源，宿主可覆盖对应的 `distributish_*` 字符串。
 
 ## 4. 发布两个测试版本
 
@@ -280,6 +285,8 @@ SDK 对清单和 APK 执行以下验证。
 
 APK 下载中断时保留应用私有目录中的 `.part` 文件。再次下载同一 build 时使用 HTTP Range 续传。服务器返回完整响应时，SDK 会从零重新写入。临时对象存储链接过期后，SDK 会从清单中的原始 Artifact 地址重新申请下载。
 
+检查更新时，SDK 会清理已安装 build 及更早版本留下的缓存。用户开始另一项下载时，SDK 会清理被替代的 APK 和部分文件，保留本次下载可复用的文件和待安装的 APK。
+
 ## 6. 本地开发连接
 
 生产服务使用 HTTPS。本机验收时，示例的 debug 构建允许通过 HTTP 访问 `127.0.0.1`。Android 设备的环回地址指向设备自身，用 `adb reverse` 将设备端口转发到电脑上的 Distributish。
@@ -308,6 +315,17 @@ adb install ./sdk/android/sample-100.apk
 | 下载返回 503 | 自托管文件存储暂时不可用。保留旧版本并稍后重试。 |
 
 ## 8. 验收记录
+
+SDK 0.1.1 的设备回归使用本地 Maven 中的 AAR、一次性的清单密钥和环回 HTTP 服务。在 `sdk/android` 目录先发布 AAR，再连接 API 33 及以上的测试设备。设备应已解锁，并且未安装 `dev.distributish.sample`。以下命令需要 Python 3、OpenSSL、adb 和 JDK 的 jdb。
+
+```powershell
+python tests/rotation.py <adb-serial>
+python tests/process_death.py <adb-serial>
+```
+
+旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变后再发剩余字节。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+
+**2026-12-08，SDK 0.1.1。** Android 15（API 35）模拟器上的示例应用使用英文，下载中旋转后经系统确认从 build 100 升至 101，应用私有数据仍在。提交安装前停止进程再打开应用，系统显示原会话的确认页。另一次测试在后台收到确认回调，桌面保持可见。此时终止示例进程再打开应用，系统仍显示原会话的确认页。Handila 的独立工作副本也通过本地 Maven 坐标离线构建了 debug APK。
 
 **2026-12-08，SDK 0.1.0。** 独立 Gradle 消费工程通过本地 Maven 坐标引入 AAR，构建了 `dev.distributish.sample` 的 1.100 和 1.101。自托管 Kestrel 使用仓库版本 `c647e27`、临时 SQLite 和本地文件目录。设备为 Android 15（API 35）的 `sdk_gphone64_x86_64` 模拟器，使用 `adb reverse` 访问服务。
 
