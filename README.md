@@ -6,6 +6,8 @@ Distributish 用于自托管游戏和应用的发布。发布者上传安装包�
 
 Android 官网分发应用可以使用仓库内的 Kotlin SDK 完成 APK 自托管检查、下载、验签和系统安装确认。首次接入和后续 APK 的复用步骤见 [Android APK 自托管更新接入](docs/android-apk-updates.md)。
 
+Godot 4.7 及以上的游戏可以直接安装 [Godot APK 更新插件](sdk/godot/addons/distributish_apk_updater/README.md)。插件随包提供 Android SDK，游戏通过 C# 或 GDScript 决定何时检查更新。
+
 ## 本地运行
 
 安装 .NET 10 SDK，在仓库根目录执行：

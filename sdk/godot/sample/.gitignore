@@ -1,0 +1,7 @@
+/.godot/
+/android/
+/addons/
+/*.apk
+/*.aab
+/*.idsig
+/export_credentials.cfg

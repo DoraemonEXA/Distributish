@@ -1,0 +1,28 @@
+; Standalone integration fixture for the Distributish Godot Android plugin.
+
+config_version=5
+
+[application]
+
+config/name="Distributish Updater Sample"
+config/icon="res://icon.png"
+run/main_scene="res://Main.tscn"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[display]
+
+window/size/viewport_width=540
+window/size/viewport_height=960
+window/stretch/mode="canvas_items"
+window/handheld/orientation=1
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/distributish_apk_updater/plugin.cfg")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
+renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true
+

@@ -19,4 +19,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "distributish-android"
-include(":updater", ":sample")
+include(":updater", ":godot-plugin", ":sample")
