@@ -71,6 +71,7 @@ public sealed class ReleaseArtifact
     public long Length { get; set; }
     public required string Sha256 { get; set; }
     public bool IsAvailable { get; set; } = true;
+    public string? InspectionJson { get; set; }
     public DateTimeOffset CreatedAtUtc { get; set; }
 }
 
@@ -86,6 +87,7 @@ public sealed class UploadSession
     public required string Id { get; set; }
     public Guid ReleaseId { get; set; }
     public long ReleaseBuild { get; set; }
+    public string? ReleaseDisplayVersion { get; set; }
     public long CreatedOrder { get; set; }
     public required string FileName { get; set; }
     public long DeclaredLength { get; set; }

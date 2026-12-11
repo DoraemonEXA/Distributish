@@ -36,6 +36,20 @@ function getReviewControls() {
     return {
         discardSummary: document.querySelector("[data-discard-file-summary]"),
         build: document.getElementById("build"),
+        platform: document.getElementById("edit-platform"),
+        architecture: document.getElementById("edit-architecture"),
+        version: document.getElementById("version"),
+        notes: document.getElementById("notes"),
+        externalUrl: document.getElementById("external-url"),
+        editForm: document.querySelector('form[data-edit-conflict]'),
+        editRevision: document.querySelector('input[name="Edit.ExpectedRevision"]'),
+        discardRevision: document.querySelector("[data-discard-revision]"),
+        discardDescription: document.querySelector("[data-discard-description]"),
+        discardButton: document.querySelector("[data-discard-button]"),
+        draftTitles: document.querySelectorAll("[data-draft-title]"),
+        headingVersion: document.querySelector("[data-heading-version]"),
+        headingTarget: document.querySelector("[data-heading-target]"),
+        targetLockHelp: document.querySelector("[data-target-lock-help]"),
         publishArtifact: document.querySelector("[data-publish-artifact]"),
         publishNoArtifact: document.querySelector("[data-publish-no-artifact]"),
         publishArtifactName: document.querySelector("[data-publish-artifact-name]"),
@@ -51,6 +65,7 @@ function getReviewControls() {
         publishNotes: document.querySelector("[data-publish-notes]"),
         publishExternal: document.querySelector("[data-publish-external]"),
         publishUrl: document.querySelector("[data-publish-url]"),
+        publishInspectionWarning: document.querySelector("[data-publish-inspection-warning]"),
     };
 }
 
@@ -73,6 +88,12 @@ function initialize(container) {
         progress: container.querySelector("[data-upload-progress]"),
         error: container.querySelector("[data-upload-error]"),
         success: container.querySelector("[data-upload-success]"),
+        inspectionCard: container.querySelector("[data-inspection-card]"),
+        inspectionSummary: container.querySelector("[data-inspection-summary]"),
+        inspectionFormat: container.querySelector("[data-inspection-format]"),
+        inspectionValues: container.querySelector("[data-inspection-values]"),
+        inspectionWarnings: container.querySelector("[data-inspection-warnings]"),
+        inspectArtifact: container.querySelector("[data-inspect-artifact]"),
     };
 
     const config = {
@@ -93,10 +114,33 @@ function initialize(container) {
     let suppressUploadError = false;
     let verificationAttempt;
     let requestedReviewRevision;
+    let editorSnapshot;
     const isResource = Boolean(container.dataset.resourceVersion);
     const purpose = document.getElementById("purpose");
     const patchFields = container.querySelector("[data-patch-fields]");
     if (purpose) purpose.onchange = () => { patchFields.hidden = purpose.value !== "patch"; };
+    if (elements.inspectArtifact) {
+        elements.inspectArtifact.onclick = async () => {
+            if (!draft?.currentArtifact) return;
+            clearMessages();
+            elements.inspectArtifact.disabled = true;
+            elements.inspectArtifact.textContent = copy("inspecting");
+            try {
+                await request(config.draftApi + "/inspect-artifact", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ expectedRevision: draft.revision }),
+                });
+                await loadDraft();
+            } catch (error) {
+                showError(error.message);
+                await loadDraft().catch(() => {});
+            } finally {
+                elements.inspectArtifact.disabled = false;
+                elements.inspectArtifact.textContent = copy("inspectPackage");
+            }
+        };
+    }
     const handleVisibilityChange = () => {
         if (document.visibilityState === "visible" && session && isProcessing(session.status)) {
             pollSession();
@@ -210,6 +254,9 @@ function initialize(container) {
     async function refresh() {
         // The uploader is permanent for this draft. The surrounding forms are server-rendered.
         Object.assign(elements, getReviewControls());
+        if (elements.editForm?.dataset.editConflict !== "true") {
+            editorSnapshot = readEditor();
+        }
         for (const button of document.querySelectorAll("[data-remove-patch]")) {
             button.onclick = async () => {
                 try {
@@ -237,6 +284,22 @@ function initialize(container) {
             return;
         }
         draft = loadedDraft;
+        const editorPristine = syncEditor(loadedDraft);
+        container.dataset.build = String(loadedDraft.build);
+        if (!isResource) {
+            const title = copy("draftTitle", draft.displayVersion);
+            for (const element of elements.draftTitles) element.textContent = title;
+            elements.headingVersion.textContent = copy("headingBuild", draft.build);
+        }
+        if (elements.headingTarget) elements.headingTarget.textContent = loadedDraft.platform + " / " + loadedDraft.architecture;
+        if (editorPristine && !isResource) {
+            elements.discardButton.textContent = copy("discardButton", loadedDraft.build);
+            if (elements.discardRevision) elements.discardRevision.value = String(loadedDraft.revision);
+            if (elements.discardDescription) {
+                elements.discardDescription.textContent = copy("discardBuild", loadedDraft.build,
+                    loadedDraft.platform + " / " + loadedDraft.architecture);
+            }
+        }
         if (purpose) purpose.disabled = Boolean(draft.activeUpload);
         if (purpose && draft.activeUpload) {
             const activePatch = draft.activeUpload.patch;
@@ -248,8 +311,8 @@ function initialize(container) {
                 document.getElementById("patch-format").value = activePatch.format;
             }
         }
+        updateBuildLock(Boolean(draft.activeUpload));
         renderArtifact(draft.currentArtifact);
-        updateBuildLock(Boolean(draft.currentArtifact || draft.activeUpload));
 
         if (hashing || upload) {
             // The local transfer owns the file, progress display and completion polling.
@@ -273,7 +336,13 @@ function initialize(container) {
     }
 
     function selectedUploadTarget() {
-        const target = isResource ? { resourceVersion: container.dataset.resourceVersion } : { build: container.dataset.build };
+        const target = isResource
+            ? { resourceVersion: container.dataset.resourceVersion }
+            : {
+                build: draft?.build ?? container.dataset.build,
+                platform: draft?.platform ?? container.dataset.platform,
+                architecture: draft?.architecture ?? container.dataset.architecture,
+            };
         if (purpose?.value === "patch") {
             target.patch = {
                 sourceVersion: document.getElementById("source-version").value,
@@ -522,7 +591,7 @@ function initialize(container) {
         elements.selection.textContent = value.fileName ?? elements.selection.textContent;
         elements.file.disabled = Boolean(upload) || status === "verifying" || status === "waitingretry";
         elements.fileLabel.closest("label")?.classList.toggle("is-disabled", elements.file.disabled);
-        updateBuildLock(isProcessing(status) || Boolean(draft?.currentArtifact));
+        updateBuildLock(isProcessing(status));
         renderDiscardSummary();
         renderPublishReview();
         if (isTerminal(status)) {
@@ -539,6 +608,7 @@ function initialize(container) {
             elements.artifactSize.textContent = formatBytes(artifact.length);
             elements.artifactSha.textContent = artifact.sha256;
         }
+        renderInspection(artifact?.inspection);
     }
 
     function renderIdle() {
@@ -546,7 +616,7 @@ function initialize(container) {
         elements.status.hidden = true;
         elements.cancel.hidden = true;
         elements.selection.textContent = "";
-        updateBuildLock(Boolean(draft?.currentArtifact));
+        updateBuildLock(Boolean(draft?.activeUpload));
         renderDiscardSummary();
     }
 
@@ -610,6 +680,7 @@ function initialize(container) {
         if (elements.publishUploadNotice) {
             elements.publishUploadNotice.hidden = !uploadActive;
         }
+        renderInspectionMismatch();
         // Bind the revision only after every reviewed field reflects the same loaded draft.
         if (elements.publishRevision && draft) {
             elements.publishRevision.value = String(draft.revision);
@@ -623,6 +694,173 @@ function initialize(container) {
         if (isResource) locked = Boolean(draft?.activeUpload || draft?.patches?.length);
         elements.build.readOnly = locked;
         elements.build.setAttribute("aria-disabled", String(locked));
+        if (!isResource) {
+            for (const input of [elements.platform, elements.architecture]) {
+                if (!input) continue;
+                input.readOnly = locked;
+                input.setAttribute("aria-disabled", String(locked));
+            }
+            if (elements.targetLockHelp) elements.targetLockHelp.hidden = !locked;
+        }
+    }
+
+    function syncEditor(next) {
+        if (isResource) {
+            return true;
+        }
+        if (!editorSnapshot && elements.editForm?.dataset.editConflict === "true") return false;
+        const current = readEditor();
+        const pristine = !editorSnapshot || editorValuesEqual(current, editorSnapshot);
+        if (!pristine) return false;
+        elements.platform.value = String(next.platform ?? "");
+        elements.architecture.value = String(next.architecture ?? "");
+        elements.version.value = String(next.displayVersion ?? "");
+        elements.build.value = String(next.build ?? "");
+        if (elements.notes) elements.notes.value = String(next.releaseNotes ?? "");
+        if (elements.externalUrl) elements.externalUrl.value = String(next.externalUrl ?? "");
+        if (elements.editRevision) elements.editRevision.value = String(next.revision);
+        editorSnapshot = readEditor();
+        return true;
+    }
+
+    function readEditor() {
+        if (!elements.platform) return null;
+        return {
+            platform: elements.platform.value,
+            architecture: elements.architecture.value,
+            displayVersion: elements.version?.value ?? "",
+            build: elements.build?.value ?? "",
+            releaseNotes: elements.notes?.value ?? "",
+            externalUrl: elements.externalUrl?.value ?? "",
+        };
+    }
+
+    function editorValuesEqual(left, right) {
+        if (!left || !right) return left === right;
+        return Object.keys(left).every(key => left[key] === right[key]);
+    }
+
+    function renderInspection(inspection) {
+        if (!elements.inspectionCard) return;
+        const hasArtifact = Boolean(draft?.currentArtifact);
+        const inspectable = /\.(apk|exe)$/i.test(draft?.currentArtifact?.fileName ?? "");
+        elements.inspectionCard.hidden = !hasArtifact || (!inspection && !inspectable);
+        if (elements.inspectionCard.hidden) return;
+        elements.inspectArtifact.hidden = !inspectable
+            || Boolean(inspection && inspection.status !== "failed");
+        elements.inspectArtifact.disabled = Boolean(draft.activeUpload);
+        elements.inspectionValues.replaceChildren();
+        elements.inspectionWarnings.replaceChildren();
+        if (!inspection) {
+            elements.inspectionFormat.textContent = "";
+            elements.inspectionSummary.textContent = "";
+            return;
+        }
+        elements.inspectionFormat.textContent = String(inspection.format ?? "").toUpperCase();
+        let summary = "";
+        if (inspection.conflictReleaseId) summary = copy("inspectionConflict");
+        else if (inspection.status !== "detected") summary = copy("inspectionFailed");
+        else if (inspection.appliedChanges?.length) summary = copy("inspectionApplied");
+        else if (inspection.format === "exe") summary = copy("inspectionAdvisory");
+        elements.inspectionSummary.textContent = summary;
+        if (inspection.conflictReleaseId) {
+            const link = document.createElement("a");
+            link.href = "/admin/drafts/" + encodeURIComponent(inspection.conflictReleaseId);
+            link.textContent = copy("viewConflict");
+            elements.inspectionSummary.append(" ", link);
+        }
+        for (const change of inspection.appliedChanges ?? []) {
+            const item = document.createElement("p");
+            item.className = "form-success";
+            item.textContent = copy("autoChanged", inspectionFieldName(change.field), change.before, change.after);
+            elements.inspectionWarnings.append(item);
+        }
+        addInspectionValue("detectedPlatform", inspection.suggestedPlatform, "platform");
+        addInspectionValue("detectedArchitecture", inspection.suggestedArchitecture, "architecture");
+        addInspectionValue("detectedVersion", inspection.suggestedDisplayVersion, "version");
+        addInspectionValue("detectedBuild", inspection.suggestedBuild, "build");
+        addInspectionValue("packageId", inspection.packageId);
+        addInspectionValue("nativeArchitectures", inspection.supportedAbis?.join(", "));
+        for (const warning of inspection.warnings ?? []) {
+            const item = document.createElement("p");
+            item.className = "notice";
+            item.textContent = inspectionWarning(warning);
+            elements.inspectionWarnings.append(item);
+        }
+    }
+
+    function addInspectionValue(label, value, target) {
+        if (value === null || value === undefined || value === "") return;
+        const row = document.createElement("div");
+        const term = document.createElement("dt");
+        const detail = document.createElement("dd");
+        term.textContent = copy(label);
+        detail.textContent = String(value);
+        if (target) {
+            const input = elements[target];
+            if (input && input.value !== String(value)) {
+                const apply = document.createElement("button");
+                apply.type = "button";
+                apply.className = "button-link";
+                apply.textContent = copy("useDetected");
+                apply.disabled = input.readOnly;
+                apply.onclick = () => {
+                    if (input.readOnly) return;
+                    input.value = String(value);
+                    input.focus();
+                };
+                detail.append(" ", apply);
+            }
+        }
+        row.append(term, detail);
+        elements.inspectionValues.append(row);
+    }
+
+    function renderInspectionMismatch() {
+        if (!elements.publishInspectionWarning) return;
+        const inspection = draft?.currentArtifact?.inspection;
+        const messages = [];
+        if (inspection?.format === "apk" && inspection.status === "detected" && !inspection.isSplit) {
+            if (inspection.suggestedBuild != null && String(draft.build) !== String(inspection.suggestedBuild)) {
+                messages.push(copy("apkBuildMismatch"));
+            }
+            if (draft.platform !== "android" || draft.architecture !== "universal") {
+                messages.push(copy("apkTargetMismatch"));
+            }
+        }
+        elements.publishInspectionWarning.replaceChildren();
+        for (const message of messages) {
+            const paragraph = document.createElement("p");
+            paragraph.textContent = message;
+            elements.publishInspectionWarning.append(paragraph);
+        }
+        elements.publishInspectionWarning.hidden = messages.length === 0;
+    }
+
+    function inspectionFieldName(field) {
+        const normalized = String(field).replaceAll("_", "").toLowerCase();
+        const names = {
+            platform: "fieldPlatform", architecture: "fieldArchitecture", build: "fieldBuild",
+            displayversion: "fieldDisplayVersion",
+        };
+        return copy(names[normalized] ?? "fieldDisplayVersion") || String(field);
+    }
+
+    function inspectionWarning(code) {
+        const messages = {
+            unsupported_format: "warningUnsupportedFormat",
+            split_apk_unsupported: "warningSplitApk",
+            single_native_abi: "warningSingleAbi",
+            version_code_unavailable: "warningVersionCode",
+            version_name_resource_unresolved: "warningVersionName",
+            package_id_unavailable: "warningPackageId",
+            product_version_unavailable: "warningProductVersion",
+            pe_architecture_unknown: "warningPeArchitecture",
+            invalid_version_resource: "warningVersionResource",
+            inspection_read_failed: "warningInspectionRead",
+        };
+        const message = messages[code];
+        return message ? copy(message) : copy("warningInvalidPackage");
     }
 
     function setControlsDisabled(disabled) {
@@ -662,7 +900,7 @@ function initialize(container) {
         if (!body) {
             return undefined;
         }
-        return JSON.parse(body);
+        return parseExactJson(body, copy("exactBuildUnsupported"));
     }
 
     function antiforgeryHeaders() {
@@ -807,4 +1045,13 @@ function formatBytes(value) {
         maximumFractionDigits: unit === 0 ? 0 : 1,
     }).format(amount);
     return formatted + " " + units[unit];
+}
+
+function parseExactJson(source, unsupportedMessage) {
+    return JSON.parse(source, (key, value, context) => {
+        if (!["build", "suggestedBuild"].includes(key) || typeof value !== "number") return value;
+        if (context?.source) return context.source;
+        if (Number.isSafeInteger(value)) return String(value);
+        throw new Error(unsupportedMessage);
+    });
 }

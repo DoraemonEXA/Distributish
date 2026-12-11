@@ -11,6 +11,36 @@ namespace Distributish.Tests;
 public sealed partial class PublishingTests
 {
     [BucketFact]
+    public async Task DirectApkInspectionUsesTheSealedObjectAndKeepsItInTheBucket()
+    {
+        var bytes = InstallerFixtures.Apk(130, "1.3.0");
+        await using var host = new ManagementHost(root, CiKey);
+        using var ci = Client(host);
+        using var admin = Anonymous(host);
+        using var bucket = new HttpClient();
+        await SignInForStorage(admin);
+        await CreateApp(ci);
+        Assert.Contains("storageResult=saved", await PostStorage(admin, BucketForm()));
+        var draft = await CreateDraft(ci, 120);
+        var request = new CreateUploadRequest("game.apk", bytes.Length, Digest(bytes), Build: 120, PreferDirect: true);
+        var session = await ReserveDirect(ci, draft.Id, request);
+        await SendPart(ci, bucket, session, bytes, 0, bytes.Length);
+        var step = await Next(ci, session);
+        if (!step.GetProperty("done").GetBoolean())
+        {
+            var stored = await bucket.GetByteArrayAsync(step.GetProperty("verifyUrl").GetString());
+            using var verified = await ci.PostAsJsonAsync(session + "/verify", new { sha256 = Digest(stored) });
+            verified.EnsureSuccessStatusCode();
+        }
+        await RunMaintenance(host);
+        var ready = await GetDraft(ci, draft.Id);
+        Assert.Equal(("android", "universal", 130L, "1.3.0"),
+            (ready.Platform, ready.Architecture, ready.Build, ready.DisplayVersion));
+        Assert.Equal("apk", ready.CurrentArtifact?.Inspection?.Format);
+        Assert.Empty(Directory.EnumerateFiles(Path.Combine(root, "artifacts"), "*", SearchOption.AllDirectories));
+    }
+
+    [BucketFact]
     public async Task DirectTransfersResumeAfterRestartAndPreserveVerifiedPublishedBytes()
     {
         var bytes = RandomNumberGenerator.GetBytes(64 * 1024 * 1024);

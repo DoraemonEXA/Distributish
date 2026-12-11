@@ -80,6 +80,12 @@ Invoke-RestMethod "$api/drafts/$($draft.id)" -Headers $headers
 
 浏览器在草稿页选择安装包，计算 SHA-256 后开始上传。断网或服务重启后重新打开同一草稿，选择原文件即可从已保存的偏移继续。进度达到 100% 后还需完成校验并关联草稿。直传需要发布者读回校验时，关闭页面会暂停校验，重新打开同一草稿可继续。显示「已就绪」时，新包才成为当前完整安装包。
 
+安装包就绪时，服务会根据文件内容识别 APK 和 Windows EXE，并在同一份草稿中保存识别结果。独立 APK 使用当前 Android 更新 SDK 的目标 `android/universal`，读取完整构建号和可解析的版本名。页面另列包内原生 ABI。Windows EXE 填写 `windows` 和可读取的产品版本，EXE 自身架构供发布者选择，整数 build 沿用草稿值。目标与其他版本冲突或文件无法识别时，已校验的文件仍可使用。
+
+发布者可以在草稿页更正平台、架构、build 和展示版本，已上传的文件会继续关联到原 Release ID。活动上传期间，平台、架构和 build 暂时锁定。手动保存的值在刷新后保留。上传替换文件会按新文件再识别一次。接入 Android 更新 SDK 的应用应使最终 build 与 APK 内构建号一致，否则客户端会拒绝安装。
+
+CI 可通过 `GET /api/v1/manage/drafts/{id}` 读取 `currentArtifact.inspection`，通过 `PUT /api/v1/manage/drafts/{id}` 提交 `displayVersion`、`build`、`releaseNotes`、`expectedRevision` 及可选的 `platform`、`architecture`。省略的目标字段保留原值。升级前已就绪的 APK 或 EXE 可在草稿页选择「从当前文件识别」，或向 `POST /api/v1/manage/drafts/{id}/inspect-artifact` 提交 `{"expectedRevision":7}`（用草稿当前修订号替换 7）。
+
 CI 可以沿用上例的 `$api`、`$headers` 和 `$draft`。先记录源文件摘要并取得上传会话 ID，供任务重试时查询。
 
 ```powershell
@@ -163,7 +169,7 @@ CI 使用相同的草稿和发布入口。所有路径均相对于 `/api/v1/mana
 ## 一次发布的生命周期
 
 1. 创建应用时自动创建 `stable` 渠道。应用可以上传一个供所有渠道、发布和发布目标共用的 PNG Logo；未上传时，服务以不可变的应用 ID 在本地确定性生成图案。管理员或 CI 在选定渠道中为一个平台和架构创建安装包草稿，填写展示版本和整数 `build`，更新日志可以稍后补写。不同目标可以独立发布。发布者可以创建独立的资源草稿，上传资源后选择至少一项兼容的安装包发布。客户端对自己的安装包精确匹配 `runtime_version`，按 `resource_version` 比较资源新旧。[发布术语](GLOSSARY.md) · [M4 开发方案](docs/m4-updates.md)
-2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。tus 上传由服务端计算哈希并核对长度，直传对象在存储桶内封存并按上文流程校验。原始文件名仅用于展示和下载。Artifact 描述文件用途、平台和架构，Patch 记录两个确定版本之间的关系。
+2. APK、IPA、EXE、ZIP 和 PCK 等文件均按字节保存。tus 上传由服务端计算哈希并核对长度，直传对象在存储桶内封存并按上文流程校验。原始文件名用于选择识别格式、展示和下载。安装包 Artifact 保存检测结果，草稿保存发布者最终选定的平台、架构与版本。Patch 记录两个确定版本之间的关系。
 3. 发布时检查所需完整包就绪，再一次性公开版本和文件。保留期内的 URL 始终指向相同字节。每个应用和渠道分别保留最近 5 次安装包发布和 5 次资源发布。下载页展示完整包，更新接口按渠道、平台及架构选择版本。
 4. 更新接口返回目标版本的 Manifest 和签名链接。客户端用预置公钥对清单原始字节验签，核对目标和版本，再按清单中的 SHA-256 校验文件。补丁不适用或应用失败时，从同一份清单取完整包。发布端选用 .NET 自带的 ECDSA P-256，客户端按约定的签名编码验签。[.NET 签名编码](https://learn.microsoft.com/en-us/dotnet/api/system.security.cryptography.dsasignatureformat?view=net-10.0)
 

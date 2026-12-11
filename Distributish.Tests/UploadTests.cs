@@ -36,6 +36,12 @@ public sealed partial class UploadTests : IDisposable
             using var blocked = await client.PutAsJsonAsync($"{Api}/drafts/{draftId}",
                 new UpdateDraftRequest(draft.DisplayVersion, 121, "wrong build", draft.Revision));
             Assert.Equal(HttpStatusCode.Conflict, blocked.StatusCode);
+            using var targetChange = await client.PutAsJsonAsync($"{Api}/drafts/{draftId}",
+                new UpdateDraftRequest(draft.DisplayVersion, draft.Build, draft.ReleaseNotes, draft.Revision, Platform: "android"));
+            Assert.Equal(HttpStatusCode.Conflict, targetChange.StatusCode);
+            using var architectureChange = await client.PutAsJsonAsync($"{Api}/drafts/{draftId}",
+                new UpdateDraftRequest(draft.DisplayVersion, draft.Build, draft.ReleaseNotes, draft.Revision, Architecture: "arm64"));
+            Assert.Equal(HttpStatusCode.Conflict, architectureChange.StatusCode);
             using var edited = await client.PutAsJsonAsync($"{Api}/drafts/{draftId}",
                 new UpdateDraftRequest("display changed", 120, "edited during transfer", draft.Revision));
             edited.EnsureSuccessStatusCode();
@@ -69,6 +75,9 @@ public sealed partial class UploadTests : IDisposable
         using var changedBuild = await client.PostAsJsonAsync($"{Api}/drafts/{draft.Id}/uploads",
             new { build = 119, fileName = "setup.bin", length = max, sha256 = digest });
         Assert.Equal(HttpStatusCode.Conflict, changedBuild.StatusCode);
+        using var changedTarget = await client.PostAsJsonAsync($"{Api}/drafts/{draft.Id}/uploads",
+            new CreateUploadRequest("setup.bin", max, digest, Build: draft.Build, Platform: "android", Architecture: "universal"));
+        Assert.Equal(HttpStatusCode.Conflict, changedTarget.StatusCode);
         using var tooLarge = await ReserveRaw(client, draft.Id, max + 1, digest);
         Assert.False(tooLarge.IsSuccessStatusCode);
         using var boundary = await ReserveRaw(client, draft.Id, max, digest);

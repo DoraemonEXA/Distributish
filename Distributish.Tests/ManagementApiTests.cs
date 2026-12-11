@@ -110,11 +110,15 @@ public sealed class ManagementApiTests : IDisposable
             new { appId = "demo", channelId = "stable", platform = "windows", architecture = "x64", displayVersion = "v1" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync($"{Api}/drafts", Draft() with { Platform = "bad/target" })).StatusCode);
         Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync($"{Api}/drafts/{draft.Id}",
-            new { displayVersion = "v2", build = 130, releaseNotes = "", expectedRevision = draft.Revision, platform = "linux" })).StatusCode);
+            new { displayVersion = "v2", build = 130, releaseNotes = "", expectedRevision = draft.Revision, platform = "bad/target" })).StatusCode);
+        var moved = await Read<DraftView>(await client.PutAsJsonAsync($"{Api}/drafts/{draft.Id}",
+            new { displayVersion = "v2", build = 130, releaseNotes = "", expectedRevision = draft.Revision, platform = " LINUX " }));
+        Assert.Equal(("linux", draft.Architecture), (moved.Platform, moved.Architecture));
         var spec = await client.GetFromJsonAsync<JsonElement>("/openapi/v1.json");
         Assert.StartsWith("3.1", spec.GetProperty("openapi").GetString());
         Assert.True(spec.GetProperty("paths").TryGetProperty($"{Api}/drafts/{{id}}", out _));
         var paths = spec.GetProperty("paths");
+        Assert.True(paths.GetProperty($"{Api}/drafts/{{id}}/inspect-artifact").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty($"{Api}/upload-content").TryGetProperty("post", out _));
         var resource = paths.GetProperty($"{Api}/upload-content/{{sessionId}}");
         Assert.True(resource.TryGetProperty("head", out _));

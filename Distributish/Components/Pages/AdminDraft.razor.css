@@ -44,6 +44,48 @@
 .installer-choice input { width: auto; }
 .resource-selection .artifact-card { margin-block-start: 1rem; }
 .upload-workflow { flex-wrap: wrap; }
+.inspection-card {
+    min-width: 0;
+    margin-block: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--release-line);
+    border-radius: .75rem;
+    background: var(--release-wash);
+}
+.inspection-card, .inspection-card p, .inspection-card dd, .inspection-card .form-success,
+.inspection-card .notice, .publication-review dd, .editor-heading p {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+}
+.inspection-card code, .publication-review code { white-space: normal; overflow-wrap: anywhere; }
+[data-draft-title] { min-width: 0; overflow-wrap: anywhere; }
+.editor-heading > div { min-width: 0; }
+.inspection-card h3 { margin: 0; }
+.inspection-card .section-heading p { margin: .25rem 0 0; color: var(--muted); }
+.inspection-values {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+    gap: .75rem 1rem;
+    margin-block: 1rem;
+}
+.inspection-values div { min-width: 0; }
+.inspection-values dt { color: var(--muted); font-size: .85rem; }
+.inspection-values dd { margin: .2rem 0 0; overflow-wrap: anywhere; }
+.inspection-warnings .notice { margin-block: .5rem; }
+.button-link {
+    padding: 0;
+    border: 0;
+    color: var(--accent);
+    background: transparent;
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+}
+.inspection-review p { margin: 0; }
+.inspection-review p + p { margin-top: .4rem; }
+.field-help { margin-top: -.35rem; color: var(--muted); }
+.draft-editor .field, .draft-editor .two-columns, .draft-editor .three-columns { min-width: 0; }
+.draft-editor input, .draft-editor textarea { min-width: 0; max-width: 100%; }
 [data-patch-fields] {
     display: grid;
     gap: .35rem;

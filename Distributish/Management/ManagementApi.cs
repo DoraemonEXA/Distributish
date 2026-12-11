@@ -67,6 +67,10 @@ internal static class ManagementApi
         }).ProducesProblem(409);
         group.MapGet("/drafts/{id:guid}", (Guid id, ReleaseManagementService releases, CancellationToken ct) =>
             releases.GetDraftAsync(id, ct));
+        group.MapPost("/drafts/{id:guid}/inspect-artifact", (Guid id, InspectArtifactRequest request,
+            ArtifactInspectionService inspections, CancellationToken ct) =>
+            inspections.InspectCurrentArtifactAsync(id, request.ExpectedRevision, ct))
+            .Produces<DraftView>().ProducesProblem(404).ProducesProblem(409);
         group.MapPost("/drafts/{id:guid}/publish", (Guid id, PublishRequest request,
             PublicationService publications, CancellationToken ct) =>
             publications.PublishAsync(id, request.ExpectedRevision, ct))

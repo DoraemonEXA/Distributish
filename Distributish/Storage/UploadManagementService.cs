@@ -72,6 +72,13 @@ public sealed class UploadManagementService(
                 "The release build changed before the upload was created.",
                 currentRevision: release.Revision);
         }
+        if (release.ResourceVersion == null &&
+            ((request.Platform != null && request.Platform != release.Platform)
+                || (request.Architecture != null && request.Architecture != release.Architecture)))
+        {
+            throw new ManagementConflictException(
+                "The release target changed before the upload was created.", currentRevision: release.Revision);
+        }
 
         var patch = request.Patch;
         if (patch != null)
@@ -138,6 +145,7 @@ public sealed class UploadManagementService(
                 .Select(item => (Guid?)item.Id).SingleOrDefaultAsync(cancellationToken),
             ReleaseId = release.Id,
             ReleaseBuild = release.ResourceVersion ?? release.Build,
+            ReleaseDisplayVersion = release.DisplayVersion,
             PatchSourceVersion = patch?.SourceVersion,
             PatchSourceSha256 = patch?.SourceSha256,
             PatchFormat = patch?.Format,
@@ -525,7 +533,7 @@ public sealed class UploadManagementService(
                 .SingleOrDefaultAsync(item => item.Id == artifactId, cancellationToken);
             if (entity is not null)
             {
-                artifact = ToView(entity);
+                artifact = ToView(entity, includeInspection: true);
             }
         }
         return ToView(session, artifact);
@@ -547,11 +555,12 @@ public sealed class UploadManagementService(
         session.PatchSourceVersion is long source ? new PatchSource(source, session.PatchSourceSha256!, session.PatchFormat!) : null,
         session.MultipartId != null, session.SealedETag != null);
 
-    internal static ArtifactView ToView(ReleaseArtifact artifact) => new(
+    internal static ArtifactView ToView(ReleaseArtifact artifact, bool includeInspection = false) => new(
         artifact.Id,
         artifact.FileName,
         artifact.Length,
-        artifact.Sha256);
+        artifact.Sha256,
+        includeInspection ? ArtifactInspectionService.Deserialize(artifact.InspectionJson) : null);
 
     private static async Task ThrowDraftUpdateFailureAsync(
         DistributishDbContext db,
@@ -589,7 +598,7 @@ public sealed class UploadManagementService(
         {
             var entity = await db.Artifacts.AsNoTracking()
                 .SingleOrDefaultAsync(item => item.Id == artifactId, cancellationToken);
-            artifact = entity is null ? null : ToView(entity);
+            artifact = entity is null ? null : ToView(entity, includeInspection: true);
         }
         UploadSessionView? upload = null;
         if (release.ActiveUploadSessionId is { } uploadId)

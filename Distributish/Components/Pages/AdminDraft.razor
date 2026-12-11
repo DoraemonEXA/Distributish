@@ -22,13 +22,13 @@ else
         <a href="/admin">@T["Applications"]</a><span>/</span>
         <span class="app-crumb"><img src="@($"{application.LogoUrl}?revision={application.Revision}")" alt="" />
             <a href="/admin/apps/@Uri.EscapeDataString(draft.AppId)">@application.DisplayName</a></span><span>/</span>
-        <span>@DraftTitle</span>
+        <span data-draft-title>@DraftTitle</span>
     </nav>
     <header class="editor-heading" data-release-kind="@ReleaseKind">
         <ReleaseTypeIcon IsResource="@IsResource" />
         <div>
-            <h1>@DraftTitle</h1>
-            <p>@(IsResource ? T["Runtime {0}", draft.RuntimeVersion] : T["build {0}", draft.Build]) · @draft.ChannelId · @draft.Platform / @draft.Architecture</p>
+            <h1 data-draft-title>@DraftTitle</h1>
+            <p><span data-heading-version>@(IsResource ? T["Runtime {0}", draft.RuntimeVersion] : T["build {0}", draft.Build])</span> · @draft.ChannelId · <span data-heading-target>@draft.Platform / @draft.Architecture</span></p>
         </div>
         <span class="status-badge">@T["Draft"]</span>
     </header>
@@ -37,6 +37,8 @@ else
              id="package-upload" data-permanent="@DraftId"
              data-draft-id="@DraftId"
              data-build="@draft.Build"
+             data-platform="@draft.Platform"
+             data-architecture="@draft.Architecture"
              data-resource-version="@draft.ResourceVersion"
              data-review-revision="@draft.Revision"
              data-active-source="@draft.ActiveUpload?.Patch?.SourceVersion"
@@ -69,6 +71,44 @@ else
              data-copy-publish-build="@T[IsResource ? "Publish resource {0}" : "Publish build {0}"]"
              data-copy-no-release-notes="@T["No release notes."]"
              data-copy-byte-length="@T["{0} bytes"]"
+             data-copy-inspection-applied="@T["The draft was updated from this package."]"
+             data-copy-inspection-conflict="@T["The detected target is already in use. The package is ready and your draft values were kept."]"
+             data-copy-view-conflict="@T["View the conflicting release"]"
+             data-copy-inspection-failed="@T["Package metadata could not be detected. You can continue with the values in the draft."]"
+             data-copy-inspection-advisory="@T["Detected from the executable. Review before applying."]"
+             data-copy-auto-changed="@T["{0}: {1} → {2}"]"
+             data-copy-detected-platform="@T["Detected platform"]"
+             data-copy-detected-architecture="@T["Detected architecture"]"
+             data-copy-detected-version="@T["Detected version"]"
+             data-copy-detected-build="@T["Detected build"]"
+             data-copy-package-id="@T["Package ID"]"
+             data-copy-native-architectures="@T["Native architectures"]"
+             data-copy-use-detected="@T["Use detected value"]"
+             data-copy-inspect-package="@T["Detect package metadata"]"
+             data-copy-inspecting="@T["Detecting package metadata…"]"
+             data-copy-target-locked="@T["The target and build can be changed after the active upload finishes or is cancelled."]"
+             data-copy-apk-build-mismatch="@T["The selected build differs from the APK versionCode. The Android updater will reject this package."]"
+             data-copy-apk-target-mismatch="@T["The Android updater queries android / universal and will not discover this target."]"
+             data-copy-warning-unsupported-format="@T["This file type has no supported metadata detector."]"
+             data-copy-warning-invalid-package="@T["The package metadata is invalid or exceeds the inspection limits."]"
+             data-copy-warning-split-apk="@T["Split APKs are not supported by the current Android updater."]"
+             data-copy-warning-single-abi="@T["This APK contains native code for only one ABI. Confirm device compatibility."]"
+             data-copy-warning-version-code="@T["The APK does not expose a usable versionCode."]"
+             data-copy-warning-version-name="@T["The APK version name is stored as an unresolved resource."]"
+             data-copy-warning-package-id="@T["The package ID could not be read."]"
+             data-copy-warning-product-version="@T["The executable has no readable product version."]"
+             data-copy-warning-pe-architecture="@T["The executable architecture could not be identified."]"
+             data-copy-warning-version-resource="@T["The executable version resource is invalid."]"
+             data-copy-warning-inspection-read="@T["Package metadata could not be read. Retry detection; the file does not need to be uploaded again."]"
+             data-copy-exact-build-unsupported="@T["This browser cannot preserve the exact build number. Update the browser and reload this page."]"
+             data-copy-field-platform="@T["Platform"]"
+             data-copy-field-architecture="@T["Architecture"]"
+             data-copy-field-build="@T["Build"]"
+             data-copy-field-display-version="@T["Display version"]"
+             data-copy-discard-build="@T["This removes build {0} for {1} from management lists."]"
+             data-copy-discard-button="@T["Discard build {0}"]"
+             data-copy-draft-title="@T["App build {0}"]"
+             data-copy-heading-build="@T["build {0}"]"
              data-copy-bytes="@T["{0} of {1}"]">
         <AntiforgeryToken />
         <div class="upload-heading">
@@ -88,6 +128,18 @@ else
             <button type="button" class="button button-secondary" data-remove-artifact>@T[IsResource ? "Remove full resource pack" : "Remove package"]</button>
         </div>
         <p class="panel-empty" data-no-artifact>@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]</p>
+        @if (!IsResource)
+        {
+            <section class="inspection-card" data-inspection-card hidden aria-live="polite">
+                <div class="section-heading">
+                    <div><h3>@T["Detected package metadata"]</h3><p data-inspection-summary></p></div>
+                    <span class="status-badge" data-inspection-format></span>
+                </div>
+                <dl class="inspection-values" data-inspection-values></dl>
+                <div class="inspection-warnings" data-inspection-warnings></div>
+                <button type="button" class="button button-secondary" data-inspect-artifact hidden>@T["Detect package metadata"]</button>
+            </section>
+        }
 
         <div class="upload-workflow">
             @if (IsResource)
@@ -181,6 +233,10 @@ else
                 <dd><strong data-publish-artifact-name>@draft.CurrentArtifact?.FileName</strong><small><span data-publish-artifact-size>@(draft.CurrentArtifact is null ? "" : T["{0} bytes", draft.CurrentArtifact.Length.ToString("N0")])</span> · <code data-publish-artifact-sha>@draft.CurrentArtifact?.Sha256</code></small></dd>
             </div>
         </dl>
+        @if (!IsResource)
+        {
+            <div class="notice inspection-review" data-publish-inspection-warning hidden role="status"></div>
+        }
         <p class="panel-empty" data-publish-no-artifact hidden="@(draft.CurrentArtifact != null || draft.ExternalUrl != null)">@T[IsResource ? "Attach a full resource pack before publishing." : "Upload an installer or save an external download link before publishing."]</p>
         <EditForm Model="Publish" FormName="publish-draft" OnValidSubmit="PublishAsync" Enhance>
             <input type="hidden" name="Publish.ExpectedRevision" value="@Publish.ExpectedRevision" data-publish-revision />
@@ -207,11 +263,20 @@ else
                     <p>@T["Review the saved values and your form, then submit again to overwrite revision {0}.", currentAfterConflict.Revision]</p>
                 </div>
             }
-            <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync" Enhance>
+            <EditForm Model="Edit" FormName="edit-draft" OnValidSubmit="UpdateAsync" Enhance data-edit-conflict="@(currentAfterConflict is not null || editError is not null ? "true" : "false")">
                 <input type="hidden" name="Edit.ExpectedRevision" value="@Edit.ExpectedRevision" />
+                @if (!IsResource)
+                {
+                    <div class="three-columns">
+                        <div class="field"><label for="edit-platform">@T["Platform"]</label><InputText id="edit-platform" @bind-Value="Edit.Platform" list="edit-platforms" required /><datalist id="edit-platforms"><option value="android"></option><option value="windows"></option><option value="linux"></option></datalist></div>
+                        <div class="field"><label for="edit-architecture">@T["Architecture"]</label><InputText id="edit-architecture" @bind-Value="Edit.Architecture" list="edit-architectures" required /><datalist id="edit-architectures"><option value="universal"></option><option value="x64"></option><option value="arm64"></option><option value="x86"></option></datalist></div>
+                        <div class="field"><label for="build">@T["Build"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="0" required /></div>
+                    </div>
+                    <p class="field-help" data-target-lock-help hidden>@T["The target and build can be changed after the active upload finishes or is cancelled."]</p>
+                }
                 <div class="two-columns">
                     @if (!IsResource) { <div class="field"><label for="version">@T["Display version"]</label><InputText id="version" @bind-Value="Edit.DisplayVersion" /></div> }
-                    <div class="field"><label for="build">@T[IsResource ? "Resource version" : "Build"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="@(IsResource ? 1 : 0)" required /></div>
+                    @if (IsResource) { <div class="field"><label for="build">@T["Resource version"]</label><InputNumber id="build" @bind-Value="Edit.Build" min="1" required /></div> }
                 </div>
                 <div class="field">
                     <label for="notes">@T["Release notes"] <span class="optional">@T["optional"]</span></label>
@@ -233,14 +298,14 @@ else
 
         <aside class="panel danger-panel">
             <h2>@T["Discard draft"]</h2>
-            <p>@T[IsResource ? "This removes resource {0} for {1} from management lists." : "This removes build {0} for {1} from management lists.", draft.ResourceVersion ?? draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
+            <p data-discard-description>@T[IsResource ? "This removes resource {0} for {1} from management lists." : "This removes build {0} for {1} from management lists.", draft.ResourceVersion ?? draft.Build, $"{draft.Platform} / {draft.Architecture}"]</p>
             <p class="discard-file-summary" data-discard-file-summary>@T[IsResource ? "This draft has no full resource pack." : "No package is attached to this draft."]</p>
             <details open="@(discardError is not null)">
                 <summary>@T["Review and confirm"]</summary>
                 <EditForm Model="Discard" FormName="discard-draft" OnValidSubmit="DiscardAsync" Enhance>
-                    <input type="hidden" name="Discard.ExpectedRevision" value="@Discard.ExpectedRevision" />
+                    <input type="hidden" name="Discard.ExpectedRevision" value="@Discard.ExpectedRevision" data-discard-revision />
                     @if (discardError is not null) { <p class="form-error" role="alert">@discardError</p> }
-                    <button class="button button-danger" type="submit">@T[IsResource ? "Discard resource {0}" : "Discard build {0}", draft.ResourceVersion ?? draft.Build]</button>
+                    <button class="button button-danger" type="submit" data-discard-button>@T[IsResource ? "Discard resource {0}" : "Discard build {0}", draft.ResourceVersion ?? draft.Build]</button>
                 </EditForm>
             </details>
         </aside>
@@ -301,6 +366,8 @@ else
         if (EditFormModel is null || HttpContext?.Request.Method is { } method && HttpMethods.IsGet(method))
         {
             Edit.DisplayVersion = draft.DisplayVersion;
+            Edit.Platform = draft.Platform;
+            Edit.Architecture = draft.Architecture;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExternalUrl = draft.ExternalUrl;
@@ -320,7 +387,8 @@ else
         {
             draft = IsResource
                 ? await Releases.UpdateResourceDraftAsync(DraftId, new(build, Edit.ReleaseNotes, Edit.ExpectedRevision))
-                : await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision, Edit.ExternalUrl ?? ""));
+                : await Releases.UpdateDraftAsync(DraftId, new(Edit.DisplayVersion, build, Edit.ReleaseNotes, Edit.ExpectedRevision,
+                    Edit.ExternalUrl ?? "", Edit.Platform, Edit.Architecture));
             if (IsResource) Navigation.NavigateTo($"/admin/drafts/{DraftId}");
             Edit.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
@@ -362,6 +430,8 @@ else
                 return;
             Discard.ExpectedRevision = draft.Revision;
             Edit.DisplayVersion = draft.DisplayVersion;
+            Edit.Platform = draft.Platform;
+            Edit.Architecture = draft.Architecture;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExternalUrl = draft.ExternalUrl;
@@ -389,6 +459,8 @@ else
             Publish.ExpectedRevision = draft.Revision;
             Discard.ExpectedRevision = draft.Revision;
             Edit.DisplayVersion = draft.DisplayVersion;
+            Edit.Platform = draft.Platform;
+            Edit.Architecture = draft.Architecture;
             Edit.Build = draft.ResourceVersion ?? draft.Build;
             Edit.ReleaseNotes = draft.ReleaseNotes;
             Edit.ExternalUrl = draft.ExternalUrl;
@@ -427,6 +499,8 @@ else
     public sealed class EditDraftModel
     {
         public string? ExternalUrl { get; set; }
+        public string Platform { get; set; } = string.Empty;
+        public string Architecture { get; set; } = string.Empty;
         public string DisplayVersion { get; set; } = string.Empty;
         public long? Build { get; set; }
         public string ReleaseNotes { get; set; } = string.Empty;

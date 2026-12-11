@@ -33,6 +33,7 @@ public static class StorageSetup
         services.AddSingleton<UploadMaintenanceSignal>();
         services.AddSingleton<UploadOperationLeases>();
         services.AddSingleton<UploadMaintenanceService>();
+        services.AddSingleton<ArtifactInspectionService>();
         services.AddHostedService<UploadFinalizationWorker>();
         services.AddSingleton<LogoService>();
         return services;

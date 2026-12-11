@@ -140,6 +140,10 @@ namespace Distributish.Storage.Migrations
                     b.Property<bool>("IsAvailable")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("InspectionJson")
+                        .HasMaxLength(16000)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Length")
                         .HasColumnType("INTEGER");
 
@@ -534,6 +538,10 @@ namespace Distributish.Storage.Migrations
 
                     b.Property<long>("ReleaseBuild")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("ReleaseDisplayVersion")
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT");
 
                     b.Property<Guid>("ReleaseId")
                         .HasColumnType("TEXT");

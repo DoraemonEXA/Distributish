@@ -62,6 +62,8 @@ public sealed partial class BrowserFormsTests : IDisposable
         var draftId = Guid.Parse(draftPath[(draftPath.LastIndexOf('/') + 1)..]);
 
         var editHtml = await ReadPage(browser, draftPath);
+        Assert.Contains(@"value=""windows""", InputFor(editHtml, "Edit.Platform"));
+        Assert.Contains(@"value=""x64""", InputFor(editHtml, "Edit.Architecture"));
         Assert.Matches(@"<a\b[^>]*href=""/admin/apps/demo""[^>]*>Demo Studio</a>", editHtml);
         Assert.Contains(@"value=""1""", InputFor(editHtml, "Edit.ExpectedRevision"));
         Assert.Matches(@"<details\b(?![^>]*\bopen\b)[^>]*>", editHtml);
@@ -92,6 +94,8 @@ public sealed partial class BrowserFormsTests : IDisposable
         {
             ["Edit.DisplayVersion"] = "1.2.0-local",
             ["Edit.Build"] = "122",
+            ["Edit.Platform"] = "android",
+            ["Edit.Architecture"] = "universal",
             ["Edit.ReleaseNotes"] = "Browser text",
             ["Edit.ExpectedRevision"] = "1"
         });
@@ -100,12 +104,16 @@ public sealed partial class BrowserFormsTests : IDisposable
         Assert.Contains("This draft changed while you were editing.", staleHtml);
         Assert.Contains("CI saved this", staleHtml);
         Assert.Contains("Browser text", staleHtml);
+        Assert.Contains(@"value=""android""", InputFor(staleHtml, "Edit.Platform"));
+        Assert.Contains(@"value=""universal""", InputFor(staleHtml, "Edit.Architecture"));
         Assert.Contains(@"value=""2""", InputFor(staleHtml, "Edit.ExpectedRevision"));
 
         var resubmit = await PostForm(browser, draftPath, staleHtml, "edit-draft", new()
         {
             ["Edit.DisplayVersion"] = "1.2.0-local",
             ["Edit.Build"] = "122",
+            ["Edit.Platform"] = "android",
+            ["Edit.Architecture"] = "universal",
             ["Edit.ReleaseNotes"] = "Browser text",
             ["Edit.ExpectedRevision"] = "2"
         });
@@ -113,6 +121,7 @@ public sealed partial class BrowserFormsTests : IDisposable
         var savedHtml = await resubmit.Content.ReadAsStringAsync();
         Assert.DoesNotContain("This draft changed while you were editing.", savedHtml);
         Assert.Contains(@"value=""3""", InputFor(savedHtml, "Discard.ExpectedRevision"));
+        Assert.Contains("android / universal", savedHtml);
 
         var otherDraft = await browser.PostAsJsonAsync(
             "/api/v1/manage/drafts",
@@ -122,6 +131,8 @@ public sealed partial class BrowserFormsTests : IDisposable
         {
             ["Edit.DisplayVersion"] = "1.2.0-local",
             ["Edit.Build"] = "124",
+            ["Edit.Platform"] = "windows",
+            ["Edit.Architecture"] = "x64",
             ["Edit.ReleaseNotes"] = "Browser text",
             ["Edit.ExpectedRevision"] = "3"
         });

@@ -13,6 +13,7 @@ public sealed class UploadMaintenanceService(
     UploadOperationLeases operationLeases,
     UploadManagementService uploads,
     ReleaseManifests manifests,
+    ArtifactInspectionService inspections,
     ILogger<UploadMaintenanceService> logger)
 {
     private readonly SemaphoreSlim gate = new(1, 1);
@@ -249,12 +250,32 @@ public sealed class UploadMaintenanceService(
             return;
         }
 
-        await AttachAsync(id, storageKey!, cancellationToken);
+        ArtifactInspectionView? inspection = null;
+        if (session.PatchSourceVersion is null && ArtifactInspectionService.SupportsFile(session.FileName))
+        {
+            await using var inspectionDb = await dbFactory.CreateDbContextAsync(cancellationToken);
+            var isInstaller = await inspectionDb.Releases.AsNoTracking()
+                .Where(item => item.Id == session.ReleaseId)
+                .Select(item => item.ResourceVersion == null)
+                .SingleAsync(cancellationToken);
+            if (isInstaller)
+            {
+                inspection = await inspections.InspectStoredAsync(
+                    session.FileName, session.DeclaredLength, session.DeclaredSha256, session.DestinationId,
+                    storageKey!, session.SealedETag ?? existingObject?.ETag, cancellationToken);
+            }
+        }
+        await AttachAsync(id, storageKey!, inspection, cancellationToken);
         await contentStore.DeleteAsync(id, cancellationToken);
         await MarkContentCleanedAsync(id, cancellationToken);
     }
 
-    private async Task AttachAsync(string id, string storageKey, CancellationToken cancellationToken)
+    private async Task AttachAsync(
+        string id,
+        string storageKey,
+        ArtifactInspectionView? inspection,
+        CancellationToken cancellationToken,
+        bool retryUniqueConflict = true)
     {
         var now = timeProvider.GetUtcNow();
         await using var db = await dbFactory.CreateDbContextAsync(cancellationToken);
@@ -314,6 +335,13 @@ public sealed class UploadMaintenanceService(
         else
         {
             release.CurrentArtifactId = artifact.Id;
+            if (inspection is not null)
+            {
+                inspection = await inspections.ApplySuggestionsAsync(
+                    db, release, inspection, preserveConcurrentDisplayVersion: true,
+                    session.ReleaseDisplayVersion, cancellationToken);
+                artifact.InspectionJson = ArtifactInspectionService.Serialize(inspection);
+            }
         }
         release.ActiveUploadSessionId = null;
         release.Revision++;
@@ -323,8 +351,23 @@ public sealed class UploadMaintenanceService(
         session.ErrorCode = null;
         session.ErrorMessage = null;
         session.UpdatedAtUtc = now;
-        await db.SaveChangesAsync(cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (retryUniqueConflict && IsUniqueConstraint(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            await AttachAsync(id, storageKey, inspection, cancellationToken, retryUniqueConflict: false);
+        }
+    }
+
+    private static bool IsUniqueConstraint(Exception exception)
+    {
+        if (exception is SqliteException { SqliteErrorCode: 19 } sqlite)
+            return sqlite.SqliteExtendedErrorCode is 1555 or 2067;
+        return exception.InnerException is not null && IsUniqueConstraint(exception.InnerException);
     }
 
     internal async Task MarkFailedAsync(

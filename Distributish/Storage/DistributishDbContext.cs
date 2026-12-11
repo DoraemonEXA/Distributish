@@ -146,6 +146,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.Property(artifact => artifact.StorageKey).HasMaxLength(100);
             entity.Property(artifact => artifact.FileName).HasMaxLength(255);
             entity.Property(artifact => artifact.Sha256).HasMaxLength(64);
+            entity.Property(artifact => artifact.InspectionJson).HasMaxLength(16_000);
             entity.HasIndex(artifact => artifact.SourceUploadSessionId).IsUnique();
             entity.HasIndex(artifact => artifact.StorageKey).IsUnique();
             entity.HasOne<ReleaseDraft>()
@@ -163,6 +164,7 @@ public sealed class DistributishDbContext(DbContextOptions<DistributishDbContext
             entity.Property(upload => upload.DeclaredSha256).HasMaxLength(64);
             entity.Property(upload => upload.Status).HasMaxLength(32);
             entity.Property(upload => upload.FinalStorageKey).HasMaxLength(100);
+            entity.Property(upload => upload.ReleaseDisplayVersion).HasMaxLength(100);
             entity.Property(upload => upload.ErrorCode).HasMaxLength(64);
             entity.Property(upload => upload.ErrorMessage).HasMaxLength(1000);
             entity.HasIndex(upload => upload.ArtifactId).IsUnique();

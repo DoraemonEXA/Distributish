@@ -19,7 +19,9 @@ public sealed record UpdateDraftRequest(
     long Build,
     string? ReleaseNotes,
     long ExpectedRevision,
-    string? ExternalUrl = null);
+    string? ExternalUrl = null,
+    string? Platform = null,
+    string? Architecture = null);
 public sealed record CreateUploadRequest(
     string FileName,
     long Length,
@@ -27,7 +29,9 @@ public sealed record CreateUploadRequest(
     long? Build = null,
     long? ResourceVersion = null,
     PatchSource? Patch = null,
-    bool PreferDirect = false);
+    bool PreferDirect = false,
+    string? Platform = null,
+    string? Architecture = null);
 
 public sealed record PatchSource(long SourceVersion, string SourceSha256, string Format);
 public sealed record PatchView(PatchSource Source, ArtifactView Artifact);
@@ -68,7 +72,25 @@ public sealed record ArtifactView(
     Guid Id,
     string FileName,
     long Length,
-    string Sha256);
+    string Sha256,
+    ArtifactInspectionView? Inspection = null);
+public sealed record ArtifactInspectionChangeView(string Field, string Before, string After);
+public sealed record ArtifactInspectionView(
+    string Status,
+    string Format,
+    string Confidence,
+    string? SuggestedPlatform,
+    string? SuggestedArchitecture,
+    long? SuggestedBuild,
+    string? SuggestedDisplayVersion,
+    string? PackageId,
+    IReadOnlyList<string> SupportedAbis,
+    bool IsSplit,
+    IReadOnlyList<string> Warnings,
+    IReadOnlyList<ArtifactInspectionChangeView> AppliedChanges,
+    Guid? ConflictReleaseId,
+    DateTimeOffset InspectedAtUtc);
+public sealed record InspectArtifactRequest(long ExpectedRevision);
 public sealed record UploadSessionView(
     string Id,
     Guid ReleaseId,

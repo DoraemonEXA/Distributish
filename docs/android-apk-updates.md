@@ -223,7 +223,7 @@ Copy-Item ./sample/build/outputs/apk/debug/sample-debug.apk ./sample-101.apk
 }
 ```
 
-上传请求中的 `build` 必须与草稿和 APK 的 `versionCode` 一致。发布前读取最新草稿，核对 `currentArtifact`，再把最新 `revision` 作为 `expectedRevision` 提交到 `/api/v1/manage/drafts/{id}/publish`。完整上传和续传协议见根目录 README 的“上传和续传安装包”。
+创建上传会话时使用草稿当前的 `build`。独立 APK 就绪后，服务从包内读取完整构建号和可解析的版本名，并填写 `android/universal`。发布前读取最新草稿，核对 `currentArtifact` 和最终发布值。若手动修改了 build，应确保它与 APK 内的构建号一致，否则 SDK 会拒绝安装。将已核对的 `revision` 作为 `expectedRevision` 提交到 `/api/v1/manage/drafts/{id}/publish`。完整上传和续传协议见根目录 README 的“上传和续传安装包”。
 
 只填写外部下载链接的发布不会进入自动更新查询。自托管 APK 更新必须上传完整 APK，让服务生成签名清单。
 

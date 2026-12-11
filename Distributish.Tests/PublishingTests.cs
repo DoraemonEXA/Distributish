@@ -555,19 +555,23 @@ public sealed partial class PublishingTests : IDisposable
         HttpClient client,
         Guid draftId,
         byte[] bytes,
-        PatchSource? patch = null)
+        PatchSource? patch = null,
+        string fileName = "setup.bin",
+        Func<Task>? afterReservation = null)
     {
         var draft = await GetDraft(client, draftId);
         using var reserved = draft.ResourceVersion == null
-            ? await ReserveRaw(client, draftId, draft.Build, "setup.bin", bytes)
+            ? await ReserveRaw(client, draftId, draft.Build, fileName, bytes)
             : await client.PostAsJsonAsync($"{Api}/drafts/{draftId}/uploads",
-                new CreateUploadRequest("setup.bin", bytes.Length, Digest(bytes), ResourceVersion: draft.ResourceVersion, Patch: patch));
+                new CreateUploadRequest(fileName, bytes.Length, Digest(bytes), ResourceVersion: draft.ResourceVersion, Patch: patch));
         var session = await Read<UploadReservation>(reserved);
+        if (afterReservation != null)
+            await afterReservation();
         static string Field(string key, string value) => $"{key} {Convert.ToBase64String(Encoding.UTF8.GetBytes(value))}";
         var metadata = string.Join(',',
             Field("sessionId", session.Id),
             Field("releaseId", draftId.ToString()),
-            Field("filename", "setup.bin"),
+            Field("filename", fileName),
             Field("sha256", Digest(bytes)));
         using (var create = await Tus(client, HttpMethod.Post, session.UploadUrl,
                    [("Upload-Length", bytes.Length.ToString(CultureInfo.InvariantCulture)), ("Upload-Metadata", metadata)]))

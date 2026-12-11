@@ -325,11 +325,13 @@ public sealed partial class ReleaseManagementService(
         }
         if (current.ResourceVersion != null)
             throw new ManagementValidationException("Use the resource draft editor for this release.");
-        if (current.Build != request.Build
-            && (current.ActiveUploadSessionId is not null || current.CurrentArtifactId is not null))
+        var platform = request.Platform is null ? current.Platform : NormalizeIdentifier(request.Platform, "Platform");
+        var architecture = request.Architecture is null ? current.Architecture : NormalizeIdentifier(request.Architecture, "Architecture");
+        if (current.ActiveUploadSessionId is not null
+            && (current.Build != request.Build || current.Platform != platform || current.Architecture != architecture))
         {
             throw new ManagementConflictException(
-                "Remove the current installer and cancel the active upload before changing build.",
+                "Wait for the active upload to finish or cancel it before changing the target or build.",
                 currentRevision: current.Revision);
         }
         try
@@ -341,6 +343,8 @@ public sealed partial class ReleaseManagementService(
                     && release.Revision == request.ExpectedRevision)
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(release => release.DisplayVersion, displayVersion)
+                    .SetProperty(release => release.Platform, platform)
+                    .SetProperty(release => release.Architecture, architecture)
                     .SetProperty(release => release.Build, request.Build)
                     .SetProperty(release => release.ReleaseNotes, notes)
                     .SetProperty(release => release.ExternalUrl, release => request.ExternalUrl != null ? externalUrl : release.ExternalUrl)
@@ -355,6 +359,8 @@ public sealed partial class ReleaseManagementService(
         catch (Exception exception) when (IsUniqueConstraint(exception))
         {
             db.ChangeTracker.Clear();
+            current.Platform = platform;
+            current.Architecture = architecture;
             var conflicting = await db.InstallerReleasesForTarget(current)
                 .Where(item => item.Id != id && item.Build == request.Build)
                 .Select(item => new { item.Id, item.PublishedAtUtc })
