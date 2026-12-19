@@ -8,6 +8,7 @@ import android.widget.TextView
 import android.widget.Toast
 import dev.distributish.updater.DistributishUpdater
 import dev.distributish.updater.UpdateConfig
+import dev.distributish.updater.UpdateCheckResult
 import dev.distributish.updater.UpdateTrigger
 
 class MainActivity : Activity() {
@@ -31,6 +32,16 @@ class MainActivity : Activity() {
         ))
         findViewById<Button>(R.id.check).setOnClickListener {
             updater.checkAndPrompt(this, UpdateTrigger.MANUAL)
+        }
+        findViewById<Button>(R.id.check_parameters).setOnClickListener {
+            updater.checkWithParameters { response ->
+                val status = when (val result = response.result) {
+                    is UpdateCheckResult.Available -> "update build ${result.offer.build}"
+                    UpdateCheckResult.NoUpdate -> "no update"
+                    is UpdateCheckResult.Failed -> "failed: ${result.error.message}"
+                }
+                Toast.makeText(this, "$status\n${response.parameters}", Toast.LENGTH_LONG).show()
+            }
         }
         if (savedInstanceState == null) updater.checkAndPrompt(this, UpdateTrigger.AUTOMATIC)
     }

@@ -27,6 +27,44 @@ else
     </header>
 
     <div class="admin-columns">
+        <section class="panel channels-panel" aria-labelledby="channels-heading">
+            <h2 id="channels-heading">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+                    <path d="M3 7h3m5 0h10M3 17h10m5 0h3" />
+                    <circle cx="8.5" cy="7" r="2.5" />
+                    <circle cx="15.5" cy="17" r="2.5" />
+                </svg>
+                @T["Channel parameters"]
+            </h2>
+            <p>@T["Set minimum versions and custom parameters for each channel."]</p>
+            <ul class="channel-list">
+                @foreach (var channel in app.Channels)
+                {
+                    <li>
+                        <a class="channel-link" href="@ChannelParametersUrl(channel)">
+                            <strong>@channel</strong>
+                            <span>
+                                @T["Edit parameters"]
+                                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m6 3 5 5-5 5" />
+                                </svg>
+                            </span>
+                        </a>
+                    </li>
+                }
+            </ul>
+            <EditForm Model="NewChannel" FormName="create-channel" OnValidSubmit="CreateChannelAsync" Enhance>
+                <div class="channel-create">
+                    <div class="field">
+                        <label for="channel-id">@T["New channel ID"]</label>
+                        <InputText id="channel-id" @bind-Value="NewChannel.Id" placeholder="beta" />
+                    </div>
+                    <button class="button button-secondary" type="submit">@T["Add channel"]</button>
+                </div>
+                @if (channelError is not null) { <p class="form-error" role="alert">@channelError</p> }
+            </EditForm>
+        </section>
+
         <div class="release-sections">
             <AdminReleaseSection App="@app" Drafts="@drafts.Where(d => d.ResourceVersion is null)" Published="@publishedBuilds"
                                  History="@history.Where(h => h.ResourceVersion is null).ToArray()"
@@ -64,15 +102,6 @@ else
                 </form>
                 @if (LogoError is not null) { <p class="form-error" role="alert">@ManagementFeedback.LocalizeLogoError(T, LogoError)</p> }
             </section>
-            <section class="panel">
-                <h2>@T["Channels"]</h2>
-                <div class="tag-list">@foreach (var channel in app.Channels) { <span>@channel</span> }</div>
-                <EditForm Model="NewChannel" FormName="create-channel" OnValidSubmit="CreateChannelAsync" Enhance>
-                    <div class="field"><label for="channel-id">@T["New channel ID"]</label><InputText id="channel-id" @bind-Value="NewChannel.Id" placeholder="beta" /></div>
-                    @if (channelError is not null) { <p class="form-error" role="alert">@channelError</p> }
-                    <button class="button button-secondary" type="submit">@T["Add channel"]</button>
-                </EditForm>
-            </section>
         </aside>
     </div>
 }
@@ -95,6 +124,9 @@ else
     private IReadOnlyList<PublishedReleaseView> publishedResources = [];
     private IReadOnlyList<ReleaseHistoryEntry> history = [];
     private string? appError, channelError, draftError;
+
+    private string ChannelParametersUrl(string channel) =>
+        $"/admin/apps/{Uri.EscapeDataString(AppId)}/channels/{Uri.EscapeDataString(channel)}/parameters";
 
     protected override async Task OnParametersSetAsync()
     {

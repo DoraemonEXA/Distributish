@@ -43,6 +43,14 @@ internal static class ManagementApi
             releases.UpdateAppAsync(id, request, ct));
         group.MapPost("/apps/{id}/channels", (string id, CreateChannelRequest request, ReleaseManagementService releases, CancellationToken ct) =>
             releases.CreateChannelAsync(id, request, ct));
+        const string channelParameters = "/apps/{id}/channels/{channel}/parameters";
+        group.MapGet(channelParameters, (string id, string channel, ReleaseManagementService releases, CancellationToken ct) =>
+            releases.GetChannelParametersAsync(id, channel, ct)).ProducesProblem(404);
+        group.MapPut(channelParameters, (string id, string channel, UpdateChannelParametersRequest request,
+            ReleaseManagementService releases, CancellationToken ct) =>
+            releases.UpdateChannelParametersAsync(id, channel, request, ct))
+            .ProducesProblem(400).ProducesProblem(404).ProducesProblem(409)
+            .WithDescription("Replace all parameters using the channel's expectedRevision. Send an empty parameters object to clear them. Values are public to update clients.");
         group.MapGet("/apps/{id}/logo", async (string id, ReleaseManagementService releases, CancellationToken ct) =>
         {
             var logo = await releases.GetLogoAsync(id, ct);

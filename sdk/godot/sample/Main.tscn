@@ -51,6 +51,13 @@ layout_mode = 2
 disabled = true
 text = "Check automatically"
 
+[node name="ParametersButton" type="Button" parent="Margin/Content"]
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 52)
+layout_mode = 2
+disabled = true
+text = "Read update parameters"
+
 [node name="Status" type="Label" parent="Margin/Content"]
 unique_name_in_owner = true
 layout_mode = 2
@@ -59,3 +66,4 @@ autowrap_mode = 2
 
 [connection signal="pressed" from="Margin/Content/ManualButton" to="." method="_on_manual_button_pressed"]
 [connection signal="pressed" from="Margin/Content/AutomaticButton" to="." method="_on_automatic_button_pressed"]
+[connection signal="pressed" from="Margin/Content/ParametersButton" to="." method="_on_parameters_button_pressed"]

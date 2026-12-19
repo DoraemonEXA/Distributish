@@ -9,7 +9,10 @@ const PUBLIC_KEY_PATH := "res://distributish_release_public.pem"
 
 @onready var _manual_button: Button = %ManualButton
 @onready var _automatic_button: Button = %AutomaticButton
+@onready var _parameters_button: Button = %ParametersButton
 @onready var _status: Label = %Status
+
+var _parameter_client := DistributishApkUpdaterClient.new()
 
 
 func _ready() -> void:
@@ -34,6 +37,8 @@ func _ready() -> void:
 
 	_manual_button.disabled = false
 	_automatic_button.disabled = false
+	_parameters_button.disabled = false
+	_parameter_client.check_with_parameters_completed.connect(_on_check_with_parameters_completed)
 	_status.text = "Updater configured for %s on the %s channel." % [app_id, channel]
 
 
@@ -46,6 +51,7 @@ func _load_public_key() -> String:
 func _set_unavailable(message: String) -> void:
 	_manual_button.disabled = true
 	_automatic_button.disabled = true
+	_parameters_button.disabled = true
 	_status.text = message
 
 
@@ -65,3 +71,24 @@ func _on_automatic_button_pressed() -> void:
 		if accepted
 		else "Automatic update check was not accepted."
 	)
+
+
+func _on_parameters_button_pressed() -> void:
+	var accepted := _parameter_client.check_with_parameters()
+	_status.text = (
+		"Parameter check accepted."
+		if accepted
+		else "Parameter check was not accepted."
+	)
+
+
+func _on_check_with_parameters_completed(
+	status: String,
+	build: int,
+	parameters: Dictionary,
+) -> void:
+	_status.text = "%s; build=%d; parameters=%s" % [
+		status,
+		build,
+		JSON.stringify(parameters),
+	]

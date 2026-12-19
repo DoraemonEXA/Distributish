@@ -20,6 +20,12 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
             android:text="检查更新" />
+        <Button
+            android:id="@+id/check_parameters"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:text="读取更新参数" />
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"

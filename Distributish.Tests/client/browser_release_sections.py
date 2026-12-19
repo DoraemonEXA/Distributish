@@ -2,6 +2,77 @@
 from playwright.sync_api import expect
 
 
+def check_channel_parameters(page, ci):
+    overview = ci.base + "/admin/apps/release-ui"
+    path = "/apps/release-ui/channels/stable/parameters"
+    testing_path = "/apps/release-ui/channels/testing/parameters"
+    channels = page.get_by_role("region", name="Channel parameters", exact=True)
+    stable = channels.get_by_role("link", name="stable Edit parameters", exact=True)
+    expect(stable).to_contain_text("Edit parameters")
+    stable.click()
+    page.wait_for_url(ci.base + "/admin" + path)
+    form = page.locator("[data-parameter-form]")
+    revision = form.locator('[name="Parameters.ExpectedRevision"]')
+    expect(form.locator(".parameter-preset")).to_have_count(2)
+    expect(form.locator("#parameter-value-0")).to_have_value("")
+    form.locator("#parameter-value-0").fill("120")
+    form.locator("#parameter-value-1").fill("35")
+    rows = form.locator("[data-custom-parameter]")
+    for key, kind, value in (("notice", "string", "Update soon"), ("test", "integer", "-42"),
+                             ("available", "boolean", "false")):
+        form.locator("[data-add-parameter]").click()
+        rows.last.locator("[data-parameter-key]").fill(key)
+        rows.last.locator("[data-parameter-type]").select_option(kind)
+        field = rows.last.locator('[data-field="Value"]')
+        if kind == "boolean":
+            field.select_option(value)
+        else:
+            field.fill(value)
+    save = form.locator('button[type="submit"]')
+    save.click()
+    expect(revision).to_have_value("2")
+    values = {"min_app_build": 120, "min_resource_version": 35, "notice": "Update soon",
+              "test": -42, "available": False}
+    assert ci.manage("GET", path)["parameters"] == values
+    page.reload()
+    expect(form.locator("#parameter-value-0")).to_have_value("120")
+    expect(form.locator("#parameter-value-1")).to_have_value("35")
+    form.locator("#parameter-value-1").clear()
+    rows.first.locator("[data-remove-parameter]").click()
+    rows.first.locator("[data-parameter-type]").select_option("string")
+    save.click()
+    expect(revision).to_have_value("3")
+    del values["notice"]
+    del values["min_resource_version"]
+    values["test"] = "-42"
+    assert ci.manage("GET", path)["parameters"] == values
+    assert ci.manage("GET", testing_path)["parameters"] == {}
+    page.set_viewport_size({"width": 390, "height": 844})
+    page.locator("button[name=culture]").click()
+    expect(page.locator("h1")).to_have_text("渠道参数")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.get_by_role("link", name="返回应用", exact=True).click()
+    page.wait_for_url(overview)
+    testing = page.get_by_role("link", name="testing 编辑参数", exact=True)
+    expect(testing).to_be_in_viewport()
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    testing.focus()
+    page.keyboard.press("Enter")
+    page.wait_for_url(ci.base + "/admin" + testing_path)
+    expect(rows).to_have_count(0)
+    expect(form.locator("#parameter-value-0")).to_have_value("")
+    form.locator("#parameter-value-0").fill("0")
+    save.click()
+    expect(revision).to_have_value("2")
+    assert ci.manage("GET", testing_path)["parameters"] == {"min_app_build": 0}
+    assert ci.manage("GET", path)["parameters"] == values
+    page.locator("button[name=culture]").click()
+    expect(page.locator("h1")).to_have_text("Channel parameters")
+    assert page.goto(ci.base + "/missing-parameter-page").status == 404
+    expect(page.locator("h1")).to_have_text("Page not found")
+    page.goto(overview)
+
+
 def check_release_sections(page, ci, package):
     overview = ci.base + "/admin/apps/release-ui"
     runtime = "runtime-" + "a" * 85
@@ -25,8 +96,10 @@ def check_release_sections(page, ci, package):
     assert page.evaluate("window.adminFormDocument === true")
     page.locator("#channel-id").fill("testing")
     page.get_by_role("button", name="Add channel").click()
-    expect(page.locator(".tag-list")).to_contain_text("testing")
+    expect(page.get_by_role("link", name="testing Edit parameters", exact=True)).to_be_visible()
     assert page.evaluate("window.adminFormDocument === true")
+    check_channel_parameters(page, ci)
+    page.evaluate("window.adminFormDocument = true")
 
     builds = page.get_by_role("region", name="App builds", exact=True)
     resources = page.get_by_role("region", name="Resources", exact=True)

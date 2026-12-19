@@ -1,6 +1,7 @@
 using Distributish.Storage;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Distributish.Distribution;
@@ -25,16 +26,22 @@ internal static class UpdateEndpoints
     private static async Task<IResult> DiscoverAsync(string id, string channel, string platform, string architecture,
         long build, [FromQuery(Name = "runtime_version")] string? runtime,
         [FromQuery(Name = "resource_version")] long? resource,
-        IDbContextFactory<DistributishDbContext> factory, CancellationToken ct)
+        IDbContextFactory<DistributishDbContext> factory, HttpResponse response, CancellationToken ct)
     {
+        response.Headers.CacheControl = "no-store";
         if (build < 0 || resource is <= 0 || runtime?.Length > 100
             || runtime != null && string.IsNullOrWhiteSpace(runtime) || resource != null && runtime == null
             || string.IsNullOrWhiteSpace(channel) || string.IsNullOrWhiteSpace(platform) || string.IsNullOrWhiteSpace(architecture))
             return Results.Problem(statusCode: 400, detail: "Invalid target or installed version.");
         await using var db = await factory.CreateDbContextAsync(ct);
         var published = db.Releases.AsNoTracking().Where(r => r.AppId == id && !r.IsDiscarded && r.PublishedAtUtc != null);
-        if (!await published.AnyAsync(ct)) return Results.NotFound();
-        var target = published.Where(r => r.ChannelId == channel && r.Platform == platform
+        var inChannel = published.Where(r => r.ChannelId == channel);
+        var settings = await inChannel.Select(r => new { r.Channel.ParametersJson }).FirstOrDefaultAsync(ct);
+        if (settings == null)
+            return await published.AnyAsync(ct) ? Results.Ok(new UpdateReply("no_update")) : Results.NotFound();
+
+        JsonElement? parameters = settings.ParametersJson == null ? null : JsonElement.Parse(settings.ParametersJson);
+        var target = inChannel.Where(r => r.Platform == platform
             && r.Architecture == architecture && r.ManifestKey != null);
         var selected = await target.Where(r => r.ResourceVersion == null && r.Build > build)
             .OrderByDescending(r => r.Build).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
@@ -43,8 +50,8 @@ internal static class UpdateEndpoints
                 && db.CompatibleInstallers.Any(i => i.ResourceReleaseId == r.Id && i.Build == build))
                 .OrderByDescending(r => r.ResourceVersion).Select(r => (Guid?)r.Id).FirstOrDefaultAsync(ct);
         return selected is Guid releaseId
-            ? Results.Ok(new UpdateReply("update", ReleaseManifests.Url(releaseId), ReleaseManifests.Url(releaseId, true)))
-            : Results.Ok(new UpdateReply("no_update"));
+            ? Results.Ok(new UpdateReply("update", ReleaseManifests.Url(releaseId), ReleaseManifests.Url(releaseId, true), parameters))
+            : Results.Ok(new UpdateReply("no_update", Parameters: parameters));
     }
 
     private static async Task<IResult> ReadManifestAsync(Guid id, bool signature,
@@ -64,5 +71,6 @@ internal static class UpdateEndpoints
 
     internal sealed record UpdateReply(string Status,
         [property: JsonPropertyName("manifest_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ManifestUrl = null,
-        [property: JsonPropertyName("signature_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SignatureUrl = null);
+        [property: JsonPropertyName("signature_url"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? SignatureUrl = null,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] JsonElement? Parameters = null);
 }

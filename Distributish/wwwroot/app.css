@@ -130,10 +130,9 @@ h1:focus { outline: none; }
 [data-release-kind] .button-primary:disabled { opacity: .6; cursor: not-allowed; }
 [data-release-kind] :is(a, button, summary, input, select, textarea):focus-visible,
 [data-release-kind] .file-picker:has(input:focus-visible) { outline: 3px solid var(--release-accent); outline-offset: 2px; }
-.target-badge, .status-badge, .tag-list span { display: inline-flex; width: fit-content; border-radius: 99px; padding: .28rem .6rem; font-size: .76rem; font-weight: 750; }
-.target-badge, .tag-list span { color: var(--muted); background: var(--surface-raised); }
+.target-badge, .status-badge { display: inline-flex; width: fit-content; border-radius: 99px; padding: .28rem .6rem; font-size: .76rem; font-weight: 750; }
+.target-badge { color: var(--muted); background: var(--surface-raised); }
 .status-badge { flex: 0 0 auto; color: #19553f; background: #d9eee6; overflow-wrap: normal; white-space: nowrap; word-break: keep-all; }
-.tag-list { display: flex; flex-wrap: wrap; gap: .4rem; margin-bottom: 1.25rem; }
 .file-name { overflow-wrap: anywhere; }
 .draft-editor { display: grid; grid-template-columns: minmax(0,2fr) minmax(260px,.75fr); align-items: start; gap: 1rem; }
 .danger-panel { border-color: #e4b9b3; }

@@ -141,7 +141,6 @@
     <data name="PNG, up to 2 MiB and 2048 × 2048." xml:space="preserve"><value>PNG 格式，最大 2 MiB、2048 × 2048。</value></data>
     <data name="PNG, up to 2 MiB and {0} × {0} pixels." xml:space="preserve"><value>PNG 格式，最大 2 MiB，宽高各不超过 {0} 像素。</value></data>
     <data name="Upload logo" xml:space="preserve"><value>上传图标</value></data>
-    <data name="Channels" xml:space="preserve"><value>渠道</value></data>
     <data name="New channel ID" xml:space="preserve"><value>新渠道 ID</value></data>
     <data name="Add channel" xml:space="preserve"><value>添加渠道</value></data>
     <data name="The saved name is now '{0}' and storefront visibility is {1}. Review your changes before saving again." xml:space="preserve"><value>当前保存的名称为“{0}”，商店可见性为“{1}”。请核对更改后再次保存。</value></data>
@@ -480,4 +479,45 @@
   <data name="Package metadata could not be read. Retry detection; the file does not need to be uploaded again." xml:space="preserve"><value>无法读取安装包信息，请重试检测；文件无需重新上传。</value></data>
   <data name="This browser cannot preserve the exact build number. Update the browser and reload this page." xml:space="preserve"><value>当前浏览器无法精确保留此构建号，请更新浏览器后重新加载页面。</value></data>
   <data name="View the conflicting release" xml:space="preserve"><value>查看占用此目标的版本</value></data>
+  <data name="Set minimum versions and custom parameters for each channel." xml:space="preserve"><value>为各渠道设置最低版本和自定义参数。</value></data>
+  <data name="Edit parameters" xml:space="preserve"><value>编辑参数</value></data>
+  <data name="Channel parameters" xml:space="preserve"><value>渠道参数</value></data>
+  <data name="Channel not found" xml:space="preserve"><value>找不到渠道</value></data>
+  <data name="This application or channel does not exist." xml:space="preserve"><value>此应用或渠道不存在。</value></data>
+  <data name="Loading channel parameters…" xml:space="preserve"><value>正在加载渠道参数…</value></data>
+  <data name="Back to application" xml:space="preserve"><value>返回应用</value></data>
+  <data name="Minimum versions" xml:space="preserve"><value>最低版本</value></data>
+  <data name="Clients decide whether to require an update when the installed version is below the minimum. Leave a field blank to omit it." xml:space="preserve"><value>当前版本低于最低版本时，由客户端决定是否要求更新。留空的字段不会下发。</value></data>
+  <data name="Shared by every platform and architecture in this channel. Publicly readable, so do not store secrets." xml:space="preserve"><value>此渠道的所有平台和架构共享这些参数。参数可公开读取，请勿保存密钥。</value></data>
+  <data name="These channel parameters changed while you were editing." xml:space="preserve"><value>你编辑期间，这些渠道参数已发生变化。</value></data>
+  <data name="Your values are preserved below. Review them, then save again to replace revision {0}." xml:space="preserve"><value>下方保留了你输入的值。请检查后再次保存，以替换修订版 {0}。</value></data>
+  <data name="Currently saved channel parameters" xml:space="preserve"><value>当前已保存的渠道参数</value></data>
+  <data name="No parameters are currently set." xml:space="preserve"><value>当前未设置任何参数。</value></data>
+  <data name="Minimum app build" xml:space="preserve"><value>最低应用构建号</value></data>
+  <data name="Minimum resource version" xml:space="preserve"><value>最低资源版本</value></data>
+  <data name="Value" xml:space="preserve"><value>值</value></data>
+  <data name="Not set" xml:space="preserve"><value>未设置</value></data>
+  <data name="Custom parameters" xml:space="preserve"><value>自定义参数</value></data>
+  <data name="Add optional values understood by your own clients." xml:space="preserve"><value>添加由你的客户端识别的可选值。</value></data>
+  <data name="Add parameter" xml:space="preserve"><value>添加参数</value></data>
+  <data name="Name" xml:space="preserve"><value>名称</value></data>
+  <data name="Type" xml:space="preserve"><value>类型</value></data>
+  <data name="String" xml:space="preserve"><value>字符串</value></data>
+  <data name="Integer" xml:space="preserve"><value>整数</value></data>
+  <data name="Boolean" xml:space="preserve"><value>布尔值</value></data>
+  <data name="Remove parameter" xml:space="preserve"><value>移除参数</value></data>
+  <data name="Remove" xml:space="preserve"><value>移除</value></data>
+  <data name="Each parameter name can appear only once." xml:space="preserve"><value>每个参数名称只能出现一次。</value></data>
+  <data name="The submitted parameter form was incomplete. Review it and save again." xml:space="preserve"><value>提交的参数表单不完整，请检查后再次保存。</value></data>
+  <data name="Channel parameters saved." xml:space="preserve"><value>渠道参数已保存。</value></data>
+  <data name="Save channel parameters" xml:space="preserve"><value>保存渠道参数</value></data>
+  <data name="Maximum serialized size: {0} KiB." xml:space="preserve"><value>序列化后最大 {0} KiB。</value></data>
+  <data name="Parameters must be a JSON object." xml:space="preserve"><value>参数必须是 JSON 对象。</value></data>
+  <data name="Parameter names cannot be blank." xml:space="preserve"><value>参数名称不能为空。</value></data>
+  <data name="Parameter '{0}' occurs more than once." xml:space="preserve"><value>参数“{0}”重复出现。</value></data>
+  <data name="Parameter '{0}' must be a boolean." xml:space="preserve"><value>参数“{0}”必须是布尔值。</value></data>
+  <data name="Parameter '{0}' must be an integer." xml:space="preserve"><value>参数“{0}”必须是整数。</value></data>
+  <data name="Parameter '{0}' must be a string, integer, or boolean." xml:space="preserve"><value>参数“{0}”必须是字符串、整数或布尔值。</value></data>
+  <data name="Channel parameters must not exceed {0} bytes." xml:space="preserve"><value>渠道参数不能超过 {0} 字节。</value></data>
+  <data name="Channel parameters changed after revision {0}." xml:space="preserve"><value>渠道参数在修订版 {0} 后已发生变化。</value></data>
 </root>

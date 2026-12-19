@@ -137,6 +137,73 @@ class UpdateProtocolTest {
     }
 
     @Test
+    fun returnsTypedParametersWithAvailableUpdate() {
+        val parameters = JSONObject()
+            .put("show_update_banner", true)
+            .put("min_app_build", Long.MAX_VALUE)
+            .put("minimum_message", "build 101 is required")
+        installUpdateEndpoints(parameters = parameters)
+
+        val response = UpdateProtocol(config()).checkWithParameters(100)
+
+        assertEquals(101L, response.offer?.build)
+        assertEquals(UpdateParameterValue.BooleanValue(true), response.parameters["show_update_banner"])
+        assertEquals(UpdateParameterValue.LongValue(Long.MAX_VALUE), response.parameters["min_app_build"])
+        assertEquals(
+            UpdateParameterValue.StringValue("build 101 is required"),
+            response.parameters["minimum_message"],
+        )
+        assertThrows(UnsupportedOperationException::class.java) {
+            @Suppress("UNCHECKED_CAST")
+            (response.parameters as MutableMap<String, UpdateParameterValue>)["other"] =
+                UpdateParameterValue.BooleanValue(true)
+        }
+        assertEquals(101L, UpdateProtocol(config()).check(100)?.build)
+    }
+
+    @Test
+    fun returnsParametersWithNoUpdateAndTreatsMissingParametersAsEmpty() {
+        var includeParameters = true
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            val response = JSONObject().put("status", "no_update")
+            if (includeParameters) {
+                response.put("parameters", JSONObject().put("min_resource_version", 4_294_967_296L))
+            }
+            exchange.respond(200, response.toString().toByteArray())
+        }
+        val protocol = UpdateProtocol(config())
+
+        val withParameters = protocol.checkWithParameters(100)
+        includeParameters = false
+        val withoutParameters = protocol.checkWithParameters(100)
+
+        assertEquals(null, withParameters.offer)
+        assertEquals(
+            UpdateParameterValue.LongValue(4_294_967_296L),
+            withParameters.parameters["min_resource_version"],
+        )
+        assertTrue(withoutParameters.parameters.isEmpty())
+    }
+
+    @Test
+    fun rejectsUnsupportedParameterShapesAndValues() {
+        var parameters: Any = "not an object"
+        server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
+            val response = JSONObject().put("status", "no_update").put("parameters", parameters)
+            exchange.respond(200, response.toString().toByteArray())
+        }
+        val protocol = UpdateProtocol(config())
+
+        assertThrows(UpdateException::class.java) { protocol.checkWithParameters(100) }
+        parameters = JSONObject().put("fraction", 1.5)
+        assertThrows(UpdateException::class.java) { protocol.checkWithParameters(100) }
+        parameters = JSONObject().put("nested", JSONObject())
+        assertThrows(UpdateException::class.java) { protocol.checkWithParameters(100) }
+        parameters = JSONObject().put("empty", JSONObject.NULL)
+        assertThrows(UpdateException::class.java) { protocol.checkWithParameters(100) }
+    }
+
+    @Test
     fun reportsRepositoryBadRequestAndNotFoundResponses() {
         var status = 400
         server.createContext("/api/v1/apps/sample-app/updates") { it.respondEmpty(status) }
@@ -538,14 +605,17 @@ class UpdateProtocolTest {
     private fun installUpdateEndpoints(
         manifest: ByteArray = manifest(),
         signature: ByteArray = sign(manifest),
+        parameters: JSONObject? = null,
     ) {
         server.createContext("/api/v1/apps/sample-app/updates") { exchange ->
             val response = JSONObject()
                 .put("status", "update")
                 .put("manifest_url", "/api/v1/releases/release/manifest.json")
                 .put("signature_url", "/api/v1/releases/release/manifest.sig")
+            if (parameters != null) response.put("parameters", parameters)
+            val bytes = response
                 .toString().toByteArray()
-            exchange.respond(200, response)
+            exchange.respond(200, bytes)
         }
         server.createContext("/api/v1/releases/release/manifest.json") { it.respond(200, manifest) }
         server.createContext("/api/v1/releases/release/manifest.sig") { it.respond(200, signature) }

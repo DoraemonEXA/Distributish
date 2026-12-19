@@ -162,3 +162,11 @@ Microsoft Edge 在英中管理页验证了取消、输入版本号确认删除�
 Release 构建零警告，使用本地 Moto 存储桶运行全部 73 项 .NET 测试。验证了取消和过期会话的分段回收、摘要错误时保留旧包、直接下载的 Range 和 HEAD，以及删除发布后停止发放链接。[直传集成测试](Distributish.Tests/PublishingTests.DirectTransfers.cs)
 
 Microsoft Edge 和 Bearer CI 分别上传 64 MiB，在 32 MiB 处重启应用后只发送剩余两段。CORS 来源不匹配时浏览器未发送文件。模拟校验链接过期返回 403 后，重新打开草稿完成读回校验；商店下载保留文件名，独立更新客户端校验了签名、长度和 SHA-256。原 tus 浏览器和 CI 验收亦通过。实际 Railway 和 R2 服务商验收待有专用测试桶时执行。[Edge 与 CI 直传验收](Distributish.Tests/client/browser_direct_transfers.py)
+
+### 渠道参数 · 本地验收
+
+2026-12-20，使用临时 SQLite 数据库和本地 Moto 存储桶运行 `dotnet test Distributish.slnx -c Release --no-build`，103 项全部通过。为 `stable` 设置最低构建号 999，已安装 119 的客户端仍选到构建 120，已安装 120 的客户端按运行时和资源版本选到资源 36。安装包更新、资源更新和无更新都返回渠道参数。修改参数后，两份发布清单和签名的字节保持不变。[更新查询测试](Distributish.Tests/PublishingTests.ChannelParameters.cs)
+
+Release 构建通过。运行 `python Distributish.Tests/client/acceptance.py --browser`，在 Edge 通过「编辑参数」分别打开 `stable` 和 `testing`，验证中英文入口、390 像素窄屏、键盘导航和渠道隔离。管理页只预设最低应用构建号和最低资源版本。留空的预设不会下发，显式的 `0` 和自定义布尔值 `false` 均保留。[浏览器验收](Distributish.Tests/client/browser_release_sections.py)
+
+Android SDK 0.2.0 的 38 项 JVM 测试通过，已构建 Android 示例和 Godot 插件。[SDK 验收记录](docs/android-apk-updates.md)

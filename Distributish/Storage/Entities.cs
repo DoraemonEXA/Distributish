@@ -19,6 +19,7 @@ public sealed class DistributionChannel
 {
     public required string AppId { get; set; }
     public required string Id { get; set; }
+    public string? ParametersJson { get; set; }
     public long Revision { get; set; } = 1;
     public DateTimeOffset CreatedAtUtc { get; set; }
     public DistributionApp App { get; set; } = null!;

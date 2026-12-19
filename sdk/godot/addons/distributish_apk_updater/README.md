@@ -74,6 +74,49 @@ For a settings button, call
 `DistributishApkUpdaterClient.check_manually()`. Each method returns `false`
 when the Android singleton is unavailable or the call cannot be accepted.
 
+To read channel parameters without showing the updater UI, create a client,
+connect its completion signal, and call `check_with_parameters()`. The signal
+reports `update`, `no_update`, or `failed`; build is `-1` unless an update is
+available. Godot `int` values retain the server's signed 64-bit integer range.
+
+```gdscript
+var parameter_client := DistributishApkUpdaterClient.new()
+const CURRENT_APP_BUILD := 100 # Supply this from the running application.
+
+func _ready() -> void:
+    parameter_client.check_with_parameters_completed.connect(
+        _on_parameter_check_completed
+    )
+    parameter_client.check_with_parameters()
+
+func _on_parameter_check_completed(
+    status: String,
+    build: int,
+    parameters: Dictionary,
+) -> void:
+    var minimum_app_build := int(parameters.get("min_app_build", 0))
+    var is_below_minimum := CURRENT_APP_BUILD < minimum_app_build
+    var show_banner := bool(parameters.get("show_update_banner", false))
+    print(status, " target=", build, " below minimum=", is_below_minimum,
+        " banner=", show_banner)
+```
+
+The singleton also exposes `checkWithParameters()` to C#. Connect to the
+`check_with_parameters_completed` signal, whose arguments are a `String`, a
+64-bit integer, and a `Godot.Collections.Dictionary`. The conventional keys
+are `min_app_build` and `min_resource_version`, both 64-bit integers. Compare
+them with the running app build and the client's currently installed resource
+version. The signal's `build` argument is the offered update target, so it is
+not the current build used for this threshold check. Other keys, such as the
+custom `show_update_banner` boolean above, have no predefined meaning. The
+plug-in preserves and returns every value but does not enforce it. Parameters
+travel in the discovery response over HTTPS and are not covered by the
+release-manifest signature.
+
+Concurrent parameter checks are combined into one request and one singleton
+signal. Each `DistributishApkUpdaterClient` connection is one-shot, so one
+accepted check produces one callback for that client.
+
 ## Use from C#
 
 Use `Engine.HasSingleton("DistributishApkUpdater")`, obtain it with

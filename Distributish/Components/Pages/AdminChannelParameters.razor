@@ -1,0 +1,300 @@
+@page "/admin/apps/{AppId}/channels/{ChannelId}/parameters"
+@attribute [Authorize]
+@using System.Text.Json
+@using Distributish.Storage
+@inject ReleaseManagementService Releases
+
+<SitePageTitle>@T["Channel parameters"]</SitePageTitle>
+
+@if (notFound)
+{
+    <section class="empty-state">
+        <h1>@T["Channel not found"]</h1>
+        <p>@T["This application or channel does not exist."]</p>
+        <a class="button button-primary" href="/admin">@T["Back to applications"]</a>
+    </section>
+}
+else if (application is null || parameters is null)
+{
+    <p class="notice">@T["Loading channel parameters…"]</p>
+}
+else
+{
+    <nav class="breadcrumbs" aria-label="@T["Breadcrumb"]">
+        <a href="/admin">@T["Applications"]</a><span>/</span>
+        <a href="@AppUrl">@application.DisplayName</a><span>/</span>
+        <span>@ChannelId</span>
+    </nav>
+
+    <header class="channel-parameters-heading">
+        <div>
+            <h1>@T["Channel parameters"]</h1>
+            <p><code>@AppId</code> · <strong>@ChannelId</strong></p>
+        </div>
+        <a class="button button-secondary" href="@AppUrl">@T["Back to application"]</a>
+    </header>
+
+    <section class="panel channel-parameters-panel" data-channel-parameters data-copy-duplicate="@T["Each parameter name can appear only once."]">
+        <div class="section-heading">
+            <div>
+                <h2>@T["Minimum versions"]</h2>
+                <p>@T["Clients decide whether to require an update when the installed version is below the minimum. Leave a field blank to omit it."]</p>
+            </div>
+        </div>
+
+        <div class="notice parameter-guidance">
+            <p>@T["Shared by every platform and architecture in this channel. Publicly readable, so do not store secrets."]</p>
+        </div>
+
+        @if (conflict)
+        {
+            <div class="conflict-panel" role="alert">
+                <strong>@T["These channel parameters changed while you were editing."]</strong>
+                <p>@T["Your values are preserved below. Review them, then save again to replace revision {0}.", Parameters.ExpectedRevision]</p>
+                <div class="saved-parameters">
+                    <span>@T["Currently saved channel parameters"]</span>
+                    @if (!parameters.Parameters.EnumerateObject().Any())
+                    {
+                        <p>@T["No parameters are currently set."]</p>
+                    }
+                    else
+                    {
+                        <dl>
+                            @foreach (var property in parameters.Parameters.EnumerateObject())
+                            {
+                                <div><dt><code>@property.Name</code></dt><dd><code>@JsonValue(property.Value)</code></dd></div>
+                            }
+                        </dl>
+                    }
+                </div>
+            </div>
+        }
+
+        <EditForm Model="Parameters" FormName="channel-parameters" OnValidSubmit="SaveAsync" Enhance data-parameter-form>
+            <input type="hidden" name="Parameters.ExpectedRevision" value="@Parameters.ExpectedRevision" />
+
+            <div class="parameter-preset-list">
+                @for (var index = 0; index < Presets.Length; index++)
+                {
+                    var row = Parameters.Rows[index];
+                    <div class="field parameter-preset" data-parameter-row>
+                        <input type="hidden" name="Parameters.Rows[@index].Key" value="@row.Key" data-parameter-key />
+                        <input type="hidden" name="Parameters.Rows[@index].Type" value="@row.Type" />
+                        <label for="parameter-value-@index">@T[Presets[index].Label] <small><code>@row.Key</code></small></label>
+                        <input id="parameter-value-@index" name="Parameters.Rows[@index].Value" type="number" step="1"
+                               value="@row.Value" placeholder="@T["Not set"]" />
+                    </div>
+                }
+            </div>
+
+            <div class="custom-parameters-heading">
+                <div><h3>@T["Custom parameters"]</h3><p>@T["Add optional values understood by your own clients."]</p></div>
+                <button class="button button-secondary" type="button" data-add-parameter>@T["Add parameter"]</button>
+            </div>
+            <div class="custom-parameter-list" data-custom-parameters>
+                @for (var index = Presets.Length; index < Parameters.Rows.Count; index++)
+                {
+                    @CustomRow(index, Parameters.Rows[index])
+                }
+            </div>
+            <template data-parameter-template>@CustomRow(Parameters.Rows.Count, new ParameterRow())</template>
+
+            <p class="form-error" role="alert" hidden="@(saveError is null)" data-parameter-error>@saveError</p>
+            @if (saved) { <p class="form-success" role="status">@T["Channel parameters saved."]</p> }
+            <div class="parameter-actions">
+                <button class="button button-primary" type="submit">@T["Save channel parameters"]</button>
+                <small>@T["Maximum serialized size: {0} KiB.", ChannelParameters.MaxBytes / 1024]</small>
+            </div>
+        </EditForm>
+    </section>
+}
+
+@code {
+    private const string StringType = "string";
+    private const string IntegerType = "integer";
+    private const string BooleanType = "boolean";
+    private static readonly (string Key, string Type, string Label)[] Presets =
+    [
+        (ChannelParameters.MinAppBuild, IntegerType, "Minimum app build"),
+        (ChannelParameters.MinResourceVersion, IntegerType, "Minimum resource version")
+    ];
+
+    private RenderFragment CustomRow(int index, ParameterRow row) => @<div class="custom-parameter-row" data-parameter-row data-custom-parameter>
+        <label class="field">
+            <span class="field-label">@T["Name"]</span>
+            <input name="Parameters.Rows[@index].Key" value="@row.Key" data-field="Key" data-parameter-key />
+        </label>
+        <label class="field">
+            <span class="field-label">@T["Type"]</span>
+            <select name="Parameters.Rows[@index].Type" data-field="Type" data-parameter-type>
+                <option value="string" selected="@(row.Type == StringType)">@T["String"]</option>
+                <option value="integer" selected="@(row.Type == IntegerType)">@T["Integer"]</option>
+                <option value="boolean" selected="@(row.Type == BooleanType)">@T["Boolean"]</option>
+            </select>
+        </label>
+        <label class="field parameter-custom-value" data-parameter-value>
+            <span class="field-label">@T["Value"]</span>
+            @if (row.Type == BooleanType)
+            {
+                <select name="Parameters.Rows[@index].Value" data-field="Value">
+                    <option value="true" selected="@(row.Value == "true")">true</option>
+                    <option value="false" selected="@(row.Value == "false")">false</option>
+                </select>
+            }
+            else if (row.Type == IntegerType)
+            {
+                <input name="Parameters.Rows[@index].Value" data-field="Value" value="@row.Value" type="number" step="1" />
+            }
+            else
+            {
+                <textarea name="Parameters.Rows[@index].Value" data-field="Value" rows="1">@row.Value</textarea>
+            }
+        </label>
+        <button class="button button-secondary parameter-remove" type="button" data-remove-parameter aria-label="@T["Remove parameter"]">@T["Remove"]</button>
+    </div>;
+
+    [Parameter] public string AppId { get; set; } = string.Empty;
+    [Parameter] public string ChannelId { get; set; } = string.Empty;
+    [SupplyParameterFromForm(FormName = "channel-parameters", Name = "Parameters")]
+    public ChannelParametersFormModel? ParametersForm { get; set; }
+
+    private ChannelParametersFormModel Parameters => ParametersForm ??= new();
+    private AppView? application;
+    private ChannelParametersView? parameters;
+    private bool notFound, conflict, saved;
+    private bool incompleteSubmission;
+    private string? saveError;
+    private string AppUrl => $"/admin/apps/{Uri.EscapeDataString(AppId)}";
+
+    protected override async Task OnParametersSetAsync()
+    {
+        try
+        {
+            application = await Releases.GetAppAsync(AppId);
+            parameters = await Releases.GetChannelParametersAsync(AppId, ChannelId);
+        }
+        catch (ManagementException error) when (error is ManagementNotFoundException or ManagementValidationException)
+        {
+            notFound = true;
+            HttpContext?.Response.StatusCode = StatusCodes.Status404NotFound;
+            return;
+        }
+
+        if (HttpContext?.Request.Method != HttpMethods.Post)
+        {
+            SetForm(parameters);
+            return;
+        }
+
+        // Never replace the saved settings with a partially bound form.
+        var rows = ParametersForm?.Rows;
+        incompleteSubmission = rows is null || rows.Count < Presets.Length
+            || rows.Any(row => row is null)
+            || !rows.Take(Presets.Length).Select(row => (row.Key, row.Type))
+                .SequenceEqual(Presets.Select(preset => (preset.Key, preset.Type)));
+        if (incompleteSubmission) SetForm(parameters);
+    }
+
+    private async Task SaveAsync()
+    {
+        saveError = null;
+        saved = false;
+        conflict = false;
+        try
+        {
+            if (incompleteSubmission)
+                throw new ManagementValidationException("The submitted parameter form was incomplete. Review it and save again.");
+            var document = SerializeParameters();
+            parameters = await Releases.UpdateChannelParametersAsync(AppId, ChannelId,
+                new UpdateChannelParametersRequest(Parameters.ExpectedRevision, document));
+            SetForm(parameters);
+            saved = true;
+        }
+        catch (ManagementConflictException)
+        {
+            parameters = await Releases.GetChannelParametersAsync(AppId, ChannelId);
+            Parameters.ExpectedRevision = parameters.Revision;
+            conflict = true;
+        }
+        catch (ManagementException error)
+        {
+            saveError = ManagementFeedback.Localize(T, error);
+        }
+    }
+
+    private JsonElement SerializeParameters()
+    {
+        var values = new Dictionary<string, object>(StringComparer.Ordinal);
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (var index = 0; index < Parameters.Rows.Count; index++)
+        {
+            var row = Parameters.Rows[index];
+            var key = row.Key ?? string.Empty;
+            var value = row.Value ?? string.Empty;
+            if (string.IsNullOrWhiteSpace(key)) throw new ManagementValidationException("Parameter names cannot be blank.");
+            if (!names.Add(key)) throw new ManagementValidationException("Parameter '{0}' occurs more than once.", key);
+            if (index < Presets.Length && value.Length == 0) continue;
+            values[key] = row.Type switch
+            {
+                StringType => value,
+                IntegerType when long.TryParse(value, System.Globalization.NumberStyles.Integer,
+                    System.Globalization.CultureInfo.InvariantCulture, out var number) => number,
+                BooleanType when bool.TryParse(value, out var boolean) => boolean,
+                IntegerType => throw new ManagementValidationException("Parameter '{0}' must be an integer.", key),
+                BooleanType => throw new ManagementValidationException("Parameter '{0}' must be a boolean.", key),
+                _ => throw new ManagementValidationException("Parameter '{0}' must be a string, integer, or boolean.", key)
+            };
+        }
+        return JsonSerializer.SerializeToElement(values);
+    }
+
+    private void SetForm(ChannelParametersView view)
+    {
+        var rows = Presets.Select(preset => new ParameterRow
+        {
+            Key = preset.Key,
+            Type = preset.Type,
+            Value = view.Parameters.TryGetProperty(preset.Key, out var value) ? JsonValue(value) : string.Empty
+        }).ToList();
+        foreach (var property in view.Parameters.EnumerateObject())
+        {
+            if (Presets.Any(preset => property.NameEquals(preset.Key))) continue;
+            rows.Add(new ParameterRow
+            {
+                Key = property.Name, Type = JsonType(property.Value), Value = JsonValue(property.Value)
+            });
+        }
+        ParametersForm = new ChannelParametersFormModel { ExpectedRevision = view.Revision, Rows = rows };
+    }
+
+    private static string JsonType(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => StringType,
+        JsonValueKind.Number => IntegerType,
+        JsonValueKind.True or JsonValueKind.False => BooleanType,
+        _ => StringType
+    };
+
+    private static string JsonValue(JsonElement value) => value.ValueKind switch
+    {
+        JsonValueKind.String => value.GetString() ?? string.Empty,
+        JsonValueKind.True => "true",
+        JsonValueKind.False => "false",
+        _ => value.GetRawText()
+    };
+
+    public sealed class ChannelParametersFormModel
+    {
+        public long ExpectedRevision { get; set; }
+        public List<ParameterRow> Rows { get; set; } = [];
+    }
+
+    public sealed class ParameterRow
+    {
+        public string Key { get; set; } = string.Empty;
+        public string Type { get; set; } = StringType;
+        public string? Value { get; set; }
+    }
+
+    [CascadingParameter] private HttpContext? HttpContext { get; set; }
+}

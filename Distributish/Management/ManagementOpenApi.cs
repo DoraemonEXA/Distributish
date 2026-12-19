@@ -1,4 +1,6 @@
+using Distributish.Storage;
 using Microsoft.OpenApi;
+using System.Text.Json.Nodes;
 
 namespace Distributish.Management;
 
@@ -11,6 +13,14 @@ internal static class ManagementOpenApi
             options.ShouldInclude = description =>
                 description.RelativePath?.StartsWith("api/v1/manage/", StringComparison.Ordinal) == true
                 || description.RelativePath == "api/v1/apps/{id}/updates";
+            options.AddSchemaTransformer((schema, context, _) =>
+            {
+                var type = context.JsonTypeInfo.Type;
+                if ((type == typeof(ChannelParametersView) || type == typeof(UpdateChannelParametersRequest)
+                    || type == typeof(Distribution.UpdateEndpoints.UpdateReply)) && schema.Properties != null)
+                    schema.Properties["parameters"] = ParameterSchema();
+                return Task.CompletedTask;
+            });
             options.AddDocumentTransformer((document, _, _) =>
             {
                 document.Info.Title = "Distributish management API";
@@ -46,7 +56,11 @@ internal static class ManagementOpenApi
                         {
                             ["installer"] = UpdateExample("Build 120 discovers installer 121", "6ecf7d93-d29a-47f2-a1ec-48acfcadfa8e"),
                             ["resource"] = UpdateExample("Build 121, runtime R, resource 35 discovers resource 36", "0ca031a8-e71e-4e77-acca-d938f75db48c"),
-                            ["current"] = new OpenApiExample { Value = new System.Text.Json.Nodes.JsonObject { ["status"] = "no_update" } }
+                            ["current"] = new OpenApiExample { Value = new JsonObject
+                            {
+                                ["status"] = "no_update",
+                                ["parameters"] = new JsonObject { [ChannelParameters.MinAppBuild] = 120 }
+                            } }
                         };
                     }
                     update.Description += """
@@ -54,6 +68,8 @@ internal static class ManagementOpenApi
                         Example: ?channel=stable&platform=windows&architecture=x64&build=121&runtime_version=R&resource_version=35
                         HTTP 200 update: {"status":"update","manifest_url":"/api/v1/releases/{id}/manifest.json","signature_url":"/api/v1/releases/{id}/manifest.sig"}.
                         The two URLs identify the selected installer or resource release. HTTP 200 when current: {"status":"no_update"}.
+                        Both statuses may include parameters shared across the requested channel. Empty parameters are omitted.
+                        These public hints are outside the signed manifest. Only the client decides how to use them.
                         A resource version without a runtime returns 400. Unknown and draft-only applications return 404.
                         """;
                 }
@@ -62,14 +78,34 @@ internal static class ManagementOpenApi
         });
     }
 
+    private static OpenApiSchema ParameterSchema() => new()
+    {
+        Type = JsonSchemaType.Object,
+        Description = "Up to 16 KiB of case-sensitive channel parameters. Clients may compare their installed build and resource version with the optional minimums. The server does not enforce them.",
+        Properties = new Dictionary<string, IOpenApiSchema>
+        {
+            [ChannelParameters.MinAppBuild] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int64" },
+            [ChannelParameters.MinResourceVersion] = new OpenApiSchema { Type = JsonSchemaType.Integer, Format = "int64" }
+        },
+        AdditionalProperties = new OpenApiSchema
+        {
+            Type = JsonSchemaType.String | JsonSchemaType.Integer | JsonSchemaType.Boolean
+        }
+    };
+
     private static OpenApiExample UpdateExample(string summary, string id) => new()
     {
         Summary = summary,
-        Value = new System.Text.Json.Nodes.JsonObject
+        Value = new JsonObject
         {
             ["status"] = "update",
             ["manifest_url"] = Storage.ReleaseManifests.Url(Guid.Parse(id)),
-            ["signature_url"] = Storage.ReleaseManifests.Url(Guid.Parse(id), true)
+            ["signature_url"] = Storage.ReleaseManifests.Url(Guid.Parse(id), true),
+            ["parameters"] = new JsonObject
+            {
+                [ChannelParameters.MinAppBuild] = 120, [ChannelParameters.MinResourceVersion] = 35,
+                ["notice"] = "Save your progress before updating."
+            }
         }
     };
 

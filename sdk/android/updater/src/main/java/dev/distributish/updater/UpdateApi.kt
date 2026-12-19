@@ -48,7 +48,7 @@ public class DistributishUpdater(
     private val preferences = appContext.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
     private val checkLock = Any()
     private var checkInProgress = false
-    private val checkCallbacks = mutableListOf<(UpdateCheckResult) -> Unit>()
+    private val checkCallbacks = mutableListOf<(UpdateCheckWithParametersResult) -> Unit>()
 
     init {
         UpdateInstallState.finishCompletedUpdate(appContext)
@@ -56,6 +56,14 @@ public class DistributishUpdater(
     }
 
     public fun check(callback: (UpdateCheckResult) -> Unit) {
+        checkWithParameters { callback(it.result) }
+    }
+
+    /**
+     * Checks for an update and returns the optional application-defined discovery parameters.
+     * Parameters are not interpreted by the SDK and are not covered by the manifest signature.
+     */
+    public fun checkWithParameters(callback: (UpdateCheckWithParametersResult) -> Unit) {
         synchronized(checkLock) {
             checkCallbacks += callback
             if (checkInProgress) return
@@ -66,11 +74,12 @@ public class DistributishUpdater(
                 val installedBuild = ApkIdentity.installedBuild(appContext)
                 // These builds cannot be active offers, even when discovery is offline.
                 pruneDownloads(throughBuild = installedBuild)
-                val offer = protocol.check(installedBuild)
-                pruneDownloads(offer)
-                offer?.let(UpdateCheckResult::Available) ?: UpdateCheckResult.NoUpdate
+                val response = protocol.checkWithParameters(installedBuild)
+                pruneDownloads(response.offer)
+                val checkResult = response.offer?.let(UpdateCheckResult::Available) ?: UpdateCheckResult.NoUpdate
+                UpdateCheckWithParametersResult(checkResult, response.parameters)
             } catch (error: Throwable) {
-                UpdateCheckResult.Failed(error)
+                UpdateCheckWithParametersResult(UpdateCheckResult.Failed(error), emptyMap())
             }
             mainHandler.post {
                 val callbacks = synchronized(checkLock) {

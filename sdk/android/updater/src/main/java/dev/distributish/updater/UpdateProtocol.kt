@@ -20,6 +20,7 @@ import java.security.interfaces.ECPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.security.spec.ECParameterSpec
 import java.security.spec.X509EncodedKeySpec
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
@@ -60,7 +61,9 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
 
     fun owns(offer: UpdateOffer): Boolean = offer.verificationOwner === verificationOwner
 
-    fun check(installedBuild: Long): UpdateOffer? = translateFailures("无法完成更新检查，请检查网络连接后重试。") {
+    fun check(installedBuild: Long): UpdateOffer? = checkWithParameters(installedBuild).offer
+
+    fun checkWithParameters(installedBuild: Long): ProtocolCheckResult = translateFailures("无法完成更新检查，请检查网络连接后重试。") {
         require(installedBuild >= 0) { "Installed build must not be negative" }
         val query = listOf(
             "channel" to config.channel,
@@ -70,13 +73,17 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         ).joinToString("&") { (name, value) -> "$name=${encode(value)}" }
         val path = "/api/v1/apps/${encode(config.appId)}/updates?$query"
         val discovery = JSONObject(String(readSameSite(path, DISCOVERY_LIMIT, discovery = true), StandardCharsets.UTF_8))
+        val parameters = discovery.readParameters()
         when (discovery.requireString("status")) {
-            "no_update" -> null
+            "no_update" -> ProtocolCheckResult(null, parameters)
             "update" -> {
                 val manifest = readSameSite(discovery.requireString("manifest_url"), MANIFEST_LIMIT)
                 val signature = readSameSite(discovery.requireString("signature_url"), SIGNATURE_LIMIT)
                 verifySignature(manifest, signature)
-                parseOffer(JSONObject(String(manifest, StandardCharsets.UTF_8)), installedBuild)
+                ProtocolCheckResult(
+                    parseOffer(JSONObject(String(manifest, StandardCharsets.UTF_8)), installedBuild),
+                    parameters,
+                )
             }
             else -> throw UpdateException("Unknown discovery status")
         }
@@ -381,6 +388,11 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
     }
 }
 
+internal data class ProtocolCheckResult(
+    val offer: UpdateOffer?,
+    val parameters: Map<String, UpdateParameterValue>,
+)
+
 private fun JSONObject.requireString(name: String): String =
     if (has(name) && !isNull(name) && get(name) is String && getString(name).isNotBlank()) getString(name)
     else throw UpdateException("Missing or invalid manifest field: $name")
@@ -400,6 +412,30 @@ private fun JSONObject.requireLong(name: String): Long = try {
     throw error
 } catch (error: Exception) {
     throw UpdateException("Missing or invalid manifest field: $name", error)
+}
+
+private fun JSONObject.readParameters(): Map<String, UpdateParameterValue> {
+    if (!has("parameters")) return emptyMap()
+    val source = optJSONObject("parameters")
+        ?: throw UpdateException("Discovery parameters must be an object")
+    val result = linkedMapOf<String, UpdateParameterValue>()
+    source.keys().forEach { name ->
+        val value = when (val raw = source.get(name)) {
+            is String -> UpdateParameterValue.StringValue(raw)
+            is Boolean -> UpdateParameterValue.BooleanValue(raw)
+            is Byte -> UpdateParameterValue.LongValue(raw.toLong())
+            is Short -> UpdateParameterValue.LongValue(raw.toLong())
+            is Int -> UpdateParameterValue.LongValue(raw.toLong())
+            is Long -> UpdateParameterValue.LongValue(raw)
+            is BigInteger -> UpdateParameterValue.LongValue(
+                raw.toString().toLongOrNull()
+                    ?: throw UpdateException("Discovery parameter integer exceeds the supported range: $name"),
+            )
+            else -> throw UpdateException("Discovery parameter must be a string, integer, or boolean: $name")
+        }
+        result[name] = value
+    }
+    return Collections.unmodifiableMap(result)
 }
 
 private fun expect(json: JSONObject, name: String, expected: String) {

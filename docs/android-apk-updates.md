@@ -72,10 +72,10 @@ Set-Location ./sdk/android
 
 生成的 Maven 仓库位于 `sdk/android/build/maven`。也可以把整个目录复制给其他项目使用。接入应用在 `settings.gradle.kts` 中加入仓库，再在应用模块的 `build.gradle.kts` 中声明依赖。若应用也发布到 Google Play，仅在官网分发构建的依赖配置中引入此包，例如已有 `direct` 产品风味时用 `directImplementation`。[Play 安装权限政策](https://support.google.com/googleplay/android-developer/answer/12085295)
 
-在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.1.2。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入旧版的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
+在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.2.0。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入旧版的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
 
 ```powershell
-tar.exe -a -cf ./build/apk-updater-0.1.2-maven.zip -C ./build/maven distributish/apk-updater/0.1.2
+tar.exe -a -cf ./build/apk-updater-0.2.0-maven.zip -C ./build/maven distributish/apk-updater/0.2.0
 ```
 
 ```kotlin
@@ -92,7 +92,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("distributish:apk-updater:0.1.2")
+    implementation("distributish:apk-updater:0.2.0")
 }
 ```
 
@@ -178,6 +178,37 @@ updater.check { result ->
 
 回调在主线程执行。`downloadAndInstall()` 在主线程调用，返回 `true` 表示已接受下载。SDK 在应用进程内共用下载和安装状态。旋转屏幕后，新的 Activity 会显示当前下载百分比。下载完成后，SDK 从前台 Activity 继续安装。Android 准备安装期间切到后台，用户返回应用后可继续系统确认。默认界面提供英文和简体中文资源，宿主可覆盖对应的 `distributish_*` 字符串。
 
+应用需要自行解释渠道参数时，调用 `checkWithParameters()`。返回值同时包含原有 `UpdateCheckResult` 和只读参数集合。参数值分别是 `StringValue`、`LongValue` 或 `BooleanValue`，整数保留完整的 64 位精度。无更新时也会返回参数，未配置时返回空集合。
+
+```kotlin
+import dev.distributish.updater.UpdateParameterValue
+
+updater.checkWithParameters { response ->
+    val installedBuild = BuildConfig.VERSION_CODE.toLong()
+    val minimumBuild =
+        (response.parameters["min_app_build"] as? UpdateParameterValue.LongValue)?.value
+    val isBelowMinimumBuild = minimumBuild != null && installedBuild < minimumBuild
+    val showUpdateBanner =
+        (response.parameters["show_update_banner"] as? UpdateParameterValue.BooleanValue)?.value == true
+
+    when (val result = response.result) {
+        is UpdateCheckResult.Available -> {
+            // result.offer.build 是更新目标，installedBuild 才是当前已安装版本。
+            android.util.Log.i(
+                "Updater",
+                "target=${result.offer.build}, belowMinimum=$isBelowMinimumBuild, banner=$showUpdateBanner"
+            )
+        }
+        UpdateCheckResult.NoUpdate -> Unit
+        is UpdateCheckResult.Failed -> Unit
+    }
+}
+```
+
+SDK 不解释或执行参数策略。预设键只有 `min_app_build` 和 `min_resource_version`，两者都是 64 位整数。客户端应分别用当前已安装的 app build 和当前资源版本与阈值比较。更新结果中的 `offer.build` 是可下载的目标 build，不能代替当前已安装 build 参与最低版本判定。其他名称是普通自定义参数，可使用字符串、布尔值或 64 位整数。`check()`、`checkWithParameters()` 和默认提示同时调用时会合并为同一次网络检查，每个调用者都会收到结果。
+
+参数来自更新发现响应，不属于签名清单。生产环境必须使用 HTTPS，应用不应将这些参数当作加密签名的安全断言。已签名清单、APK 身份验证和下载完整性检查保持不变。
+
 ## 4. 发布两个测试版本
 
 先用仓库中的示例应用完成 build 100 到 101 的真实更新。两个 APK 使用相同的 debug 签名和包名。以下命令在 `sdk/android` 目录执行，并传入刚生成的公钥绝对路径。
@@ -241,11 +272,16 @@ GET /api/v1/apps/sample-app/updates?channel=stable&platform=android&architecture
 {
   "status": "update",
   "manifest_url": "/api/v1/releases/00000000-0000-0000-0000-000000000000/manifest.json",
-  "signature_url": "/api/v1/releases/00000000-0000-0000-0000-000000000000/manifest.sig"
+  "signature_url": "/api/v1/releases/00000000-0000-0000-0000-000000000000/manifest.sig",
+  "parameters": {
+    "show_update_banner": true,
+    "min_app_build": 100,
+    "min_resource_version": 35
+  }
 }
 ```
 
-没有更高 build 时返回以下内容。客户端 build 高于服务器版本、目标渠道不匹配或架构不匹配也会得到这个结果。
+参数属于渠道，服务端不用它们筛选更新或强制客户端行为。没有更高 build 时返回以下内容。客户端 build 高于服务器版本、目标渠道不匹配或架构不匹配也会得到这个结果。已配置参数时，`no_update` 响应同样携带 `parameters`。
 
 ```json
 {"status":"no_update"}
@@ -325,6 +361,8 @@ python tests/process_death.py <adb-serial>
 ```
 
 旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变并显示相应下载百分比后再发剩余字节。缓存用例检查服务返回 `no_update` 和 HTTP 503 时，已撤回版本的部分文件是否分别被删除和保留。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+
+**2026-12-20，SDK 0.2.0。** 离线运行 38 项 SDK JVM 测试，覆盖更新和 `no_update` 中的字符串、布尔值、64 位整数、缺省空参数、只读集合和非法 JSON 类型。已生成本地 Maven `apk-updater:0.2.0` 和 Godot add-on ZIP，示例 APK 使用 0.2.0 坐标离线构建成功。Godot 4.7.2 在包含完整 add-on 的临时工程中完成脚本注册和导入；打包后的桥接 AAR 使用 `java.lang.Long` 声明 signal 构建号，并向 `Dictionary` 写入装箱后的 `Long`。与 0.1.2 AAR 的公开字节码对比确认，旧 `check()`、`checkAndPrompt()` 和 `UpdateCheckResult.NoUpdate` 签名保持不变。本次未执行 Android 设备安装验收。
 
 **2026-12-08，SDK 0.1.2。** 在 Android 15（API 35）模拟器上，用 Handila 评审所用的 0.1.1 AAR 复现了旋转后进度消失和 `no_update` 后遗留 build 999 部分文件。换用 0.1.2 AAR 后完成了以下验证。
 

@@ -2,9 +2,14 @@ package dev.distributish.godot
 
 import dev.distributish.updater.DistributishUpdater
 import dev.distributish.updater.UpdateConfig
+import dev.distributish.updater.UpdateCheckResult
+import dev.distributish.updater.UpdateCheckWithParametersResult
+import dev.distributish.updater.UpdateParameterValue
 import dev.distributish.updater.UpdateTrigger
 import org.godotengine.godot.Godot
+import org.godotengine.godot.Dictionary
 import org.godotengine.godot.plugin.GodotPlugin
+import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 import java.net.URISyntaxException
 import java.security.GeneralSecurityException
@@ -19,8 +24,11 @@ public class DistributishUpdaterPlugin(godot: Godot) : GodotPlugin(godot) {
     private val configurationLock = Any()
     private var configuration: UpdateConfig? = null
     private var updater: DistributishUpdater? = null
+    private var parameterCheckInProgress = false
 
     override fun getPluginName(): String = PLUGIN_NAME
+
+    override fun getPluginSignals(): Set<SignalInfo> = setOf(CHECK_WITH_PARAMETERS_COMPLETED)
 
     /**
      * Initializes the updater for this process. Calling this again with the
@@ -74,6 +82,55 @@ public class DistributishUpdaterPlugin(godot: Godot) : GodotPlugin(godot) {
     @UsedByGodot
     public fun checkManually(): Boolean = check(UpdateTrigger.MANUAL)
 
+    /** Starts a silent check and emits check_with_parameters_completed on completion. */
+    @UsedByGodot
+    public fun checkWithParameters(): Boolean {
+        val currentUpdater = synchronized(configurationLock) {
+            val configuredUpdater = updater ?: return false
+            if (parameterCheckInProgress) return true
+            parameterCheckInProgress = true
+            configuredUpdater
+        }
+        try {
+            currentUpdater.checkWithParameters { response ->
+                synchronized(configurationLock) { parameterCheckInProgress = false }
+                emitParameterCheck(response)
+            }
+        } catch (_: RuntimeException) {
+            synchronized(configurationLock) { parameterCheckInProgress = false }
+            return false
+        }
+        return true
+    }
+
+    private fun emitParameterCheck(response: UpdateCheckWithParametersResult) {
+        val status: String
+        val build: Long
+        when (val result = response.result) {
+            is UpdateCheckResult.Available -> {
+                status = "update"
+                build = result.offer.build
+            }
+            UpdateCheckResult.NoUpdate -> {
+                status = "no_update"
+                build = -1L
+            }
+            is UpdateCheckResult.Failed -> {
+                status = "failed"
+                build = -1L
+            }
+        }
+        val parameters = Dictionary()
+        response.parameters.forEach { (name, value) ->
+            parameters[name] = when (value) {
+                is UpdateParameterValue.StringValue -> value.value
+                is UpdateParameterValue.LongValue -> value.value
+                is UpdateParameterValue.BooleanValue -> value.value
+            }
+        }
+        emitSignal(CHECK_WITH_PARAMETERS_COMPLETED, status, build, parameters)
+    }
+
     private fun check(trigger: UpdateTrigger): Boolean {
         val currentUpdater = synchronized(configurationLock) { updater } ?: return false
         val currentActivity = getActivity() ?: return false
@@ -83,5 +140,11 @@ public class DistributishUpdaterPlugin(godot: Godot) : GodotPlugin(godot) {
 
     private companion object {
         const val PLUGIN_NAME = "DistributishApkUpdater"
+        val CHECK_WITH_PARAMETERS_COMPLETED = SignalInfo(
+            "check_with_parameters_completed",
+            String::class.java,
+            java.lang.Long::class.java,
+            Dictionary::class.java,
+        )
     }
 }

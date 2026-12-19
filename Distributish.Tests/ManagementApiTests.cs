@@ -8,7 +8,7 @@ using Microsoft.Data.Sqlite;
 
 namespace Distributish.Tests;
 
-public sealed class ManagementApiTests : IDisposable
+public sealed partial class ManagementApiTests : IDisposable
 {
     private const string Api = "/api/v1/manage";
     private readonly string root = Directory.CreateTempSubdirectory("distributish-tests-").FullName;
@@ -118,6 +118,19 @@ public sealed class ManagementApiTests : IDisposable
         Assert.StartsWith("3.1", spec.GetProperty("openapi").GetString());
         Assert.True(spec.GetProperty("paths").TryGetProperty($"{Api}/drafts/{{id}}", out _));
         var paths = spec.GetProperty("paths");
+        var parameters = paths.GetProperty($"{Api}/apps/{{id}}/channels/{{channel}}/parameters");
+        Assert.True(parameters.TryGetProperty("get", out _));
+        Assert.True(parameters.GetProperty("put").GetProperty("responses").TryGetProperty("409", out _));
+        var schemas = spec.GetProperty("components").GetProperty("schemas");
+        foreach (var name in new[] { "ChannelParametersView", "UpdateChannelParametersRequest", "UpdateReply" })
+        {
+            var fields = schemas.GetProperty(name).GetProperty("properties").GetProperty("parameters");
+            Assert.Equal("object", fields.GetProperty("type").GetString());
+            var presets = fields.GetProperty("properties");
+            Assert.Equal(2, presets.EnumerateObject().Count());
+            Assert.Equal("int64", presets.GetProperty("min_app_build").GetProperty("format").GetString());
+            Assert.Equal("int64", presets.GetProperty("min_resource_version").GetProperty("format").GetString());
+        }
         Assert.True(paths.GetProperty($"{Api}/drafts/{{id}}/inspect-artifact").TryGetProperty("post", out _));
         Assert.True(paths.GetProperty($"{Api}/upload-content").TryGetProperty("post", out _));
         var resource = paths.GetProperty($"{Api}/upload-content/{{sessionId}}");
