@@ -10,7 +10,16 @@ import java.security.MessageDigest
 internal object ApkIdentity {
     fun installedBuild(context: Context): Long = buildOf(packageInfo(context, context.packageName))
 
-    fun verifyCandidate(context: Context, apk: File, expectedBuild: Long) {
+    fun verifyOrDelete(context: Context, apk: File, expectedBuild: Long) {
+        try {
+            verifyCandidate(context, apk, expectedBuild)
+        } catch (invalid: UpdateException) {
+            apk.delete()
+            throw invalid
+        }
+    }
+
+    private fun verifyCandidate(context: Context, apk: File, expectedBuild: Long) {
         val manager = context.packageManager
         val candidate = archiveInfo(manager, apk)
             ?: throw UpdateException("Invalid APK archive", R.string.distributish_update_invalid_apk)

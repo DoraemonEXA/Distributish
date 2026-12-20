@@ -3,6 +3,8 @@
     <string name="distributish_update_available_title">发现新版本</string>
     <string name="distributish_update_available_message">构建 %1$d 已可安装（%2$s）。</string>
     <string name="distributish_update_download">下载更新</string>
+    <string name="distributish_update_resume">继续下载</string>
+    <string name="distributish_update_install">安装更新</string>
     <string name="distributish_update_later">稍后</string>
     <string name="distributish_update_current_title">检查更新</string>
     <string name="distributish_update_current_message">当前已是最新版本。</string>

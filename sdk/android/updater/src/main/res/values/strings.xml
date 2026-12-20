@@ -3,6 +3,8 @@
     <string name="distributish_update_available_title">Update available</string>
     <string name="distributish_update_available_message">Build %1$d is ready to install (%2$s).</string>
     <string name="distributish_update_download">Download update</string>
+    <string name="distributish_update_resume">Resume download</string>
+    <string name="distributish_update_install">Install update</string>
     <string name="distributish_update_later">Later</string>
     <string name="distributish_update_current_title">App is up to date</string>
     <string name="distributish_update_current_message">You already have the latest version.</string>

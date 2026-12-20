@@ -169,4 +169,4 @@ Microsoft Edge 和 Bearer CI 分别上传 64 MiB，在 32 MiB 处重启应用后
 
 Release 构建通过。运行 `python Distributish.Tests/client/acceptance.py --browser`，在 Edge 通过「编辑参数」分别打开 `stable` 和 `testing`，验证中英文入口、390 像素窄屏、键盘导航和渠道隔离。管理页只预设最低应用构建号和最低资源版本。留空的预设不会下发，显式的 `0` 和自定义布尔值 `false` 均保留。[浏览器验收](Distributish.Tests/client/browser_release_sections.py)
 
-Android SDK 0.2.0 的 38 项 JVM 测试通过，已构建 Android 示例和 Godot 插件。[SDK 验收记录](docs/android-apk-updates.md)
+Android SDK 0.2.1 的 41 项 JVM 测试通过。Android 15 模拟器已验证取消安装后复用 APK、断点续传、缓存清理、屏幕旋转和安装会话恢复。已构建 Android 示例和 Godot 插件。[SDK 验收记录](docs/android-apk-updates.md)

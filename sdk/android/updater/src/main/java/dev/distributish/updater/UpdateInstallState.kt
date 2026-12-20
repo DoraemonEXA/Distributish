@@ -146,17 +146,18 @@ internal object UpdateInstallState {
             .apply()
     }
 
-    fun clear(context: Context) {
-        val preferences = context.getSharedPreferences(PREFERENCES, Context.MODE_PRIVATE)
+    /** Release the install slot. A cancelled attempt does not invalidate the downloaded APK. */
+    fun endInstall(context: Context) = synchronized(this) {
+        val preferences = preferences(context)
         val sessionId = preferences.getInt(SESSION_ID, -1)
         if (sessionId >= 0) {
+            InstallConfirmationIntentStore.clear(sessionId)
             try {
                 context.packageManager.packageInstaller.abandonSession(sessionId)
             } catch (_: Exception) {
                 // A committed or already completed session can no longer be abandoned.
             }
         }
-        preferences.getString(PENDING_APK, null)?.let(::File)?.delete()
         preferences.edit().clear().apply()
     }
 

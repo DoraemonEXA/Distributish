@@ -33,6 +33,7 @@ class ReleaseServer(ThreadingHTTPServer):
         self.responses = {}
         self.response_statuses = {}
         self.request_counts = Counter()
+        self.apk_ranges = []
         self.published_apk_length = 0
         self.published_apk_sha256 = ""
 
@@ -82,6 +83,21 @@ class ReleaseRequest(BaseHTTPRequestHandler):
         if body is None:
             self.send_error(404)
             return
+        if path == "/apk":
+            requested = self.headers.get("Range")
+            self.server.apk_ranges.append(requested)
+            if requested is not None:
+                match = re.fullmatch(r"bytes=(\d+)-", requested)
+                if not match or not 0 < int(match[1]) < len(body):
+                    self.send_error(416)
+                    return
+                start = int(match[1])
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{len(body) - 1}/{len(body)}")
+                self.send_header("Content-Length", str(len(body) - start))
+                self.end_headers()
+                self.wfile.write(body[start:])
+                return
         self.send_response(self.server.response_statuses.get(path, 200))
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -96,7 +112,12 @@ class ReleaseRequest(BaseHTTPRequestHandler):
             if not self.server.finish_transfer.wait(55):
                 return
             body = body[TRANSFER_CHUNK_SIZE:]
-        self.wfile.write(body)
+        try:
+            self.wfile.write(body)
+        except ConnectionError:
+            # The interrupted-download test deliberately stops the client after the first chunk.
+            if path != "/apk":
+                raise
 
 
 def build_sample(version, public_key, port):

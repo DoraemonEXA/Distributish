@@ -53,6 +53,8 @@ public class UpdateException private constructor(
         : this(message, null, messageResource, httpStatus)
 }
 
+internal enum class DownloadAction { DOWNLOAD, RESUME, INSTALL }
+
 /** Blocking signed-protocol client. The SDK invokes it on its worker executor. */
 internal class UpdateProtocol(private val config: UpdateConfig) {
     private val baseUri = URI(config.baseUrl.trimEnd('/') + "/").also(::validateBaseUri)
@@ -89,6 +91,36 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
         }
     }
 
+    /** A hint for the prompt only. Recheck the bytes when the user accepts the offer. */
+    fun downloadAction(offer: UpdateOffer, directory: File): DownloadAction {
+        val (completed, partial) = downloadFiles(offer, directory)
+        if (!completed.isFile && !partial.isFile) return DownloadAction.DOWNLOAD
+        return try {
+            synchronized(downloadLock(completed)) { inspectDownload(offer, completed, partial) }
+        } catch (_: IOException) {
+            // A cache read failure should not suppress the offer. Retry on explicit acceptance.
+            DownloadAction.DOWNLOAD
+        }
+    }
+
+    private fun downloadLock(completed: File) = DOWNLOAD_LOCKS.computeIfAbsent(completed.canonicalPath) { Any() }
+
+    private fun inspectDownload(offer: UpdateOffer, completed: File, partial: File): DownloadAction {
+        if (completed.matches(offer)) {
+            if (partial.isFile) partial.delete()
+            return DownloadAction.INSTALL
+        }
+        if (completed.isFile && !completed.delete()) throw UpdateException("Invalid cached APK could not be removed")
+        if (!partial.isFile || partial.length() == 0L) return DownloadAction.DOWNLOAD
+        if (partial.length() < offer.length) return DownloadAction.RESUME
+        if (partial.matches(offer)) {
+            if (!partial.renameTo(completed)) throw UpdateException("Could not finish the APK download")
+            return DownloadAction.INSTALL
+        }
+        if (!partial.delete()) throw UpdateException("Invalid partial APK could not be removed")
+        return DownloadAction.DOWNLOAD
+    }
+
     fun download(
         offer: UpdateOffer,
         directory: File,
@@ -101,23 +133,10 @@ internal class UpdateProtocol(private val config: UpdateConfig) {
             throw UpdateException("Update offer is invalid")
         }
         val (completed, partial) = downloadFiles(offer, directory)
-        val lock = DOWNLOAD_LOCKS.computeIfAbsent(completed.canonicalPath) { Any() }
-        synchronized(lock) {
-            if (completed.matches(offer)) {
+        synchronized(downloadLock(completed)) {
+            if (inspectDownload(offer, completed, partial) == DownloadAction.INSTALL) {
                 progress(offer.length, offer.length)
                 return@synchronized completed
-            }
-            if (completed.exists() && !completed.delete()) {
-                throw UpdateException("Invalid cached APK could not be removed")
-            }
-
-            if (partial.length() >= offer.length) {
-                if (partial.length() == offer.length && partial.matches(offer)) {
-                    if (!partial.renameTo(completed)) throw UpdateException("Could not finish the APK download")
-                    progress(offer.length, offer.length)
-                    return@synchronized completed
-                }
-                if (!partial.delete()) throw UpdateException("Invalid partial APK could not be removed")
             }
 
             downloadArtifact(offer, partial, progress)

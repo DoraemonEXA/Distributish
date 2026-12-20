@@ -72,10 +72,10 @@ Set-Location ./sdk/android
 
 生成的 Maven 仓库位于 `sdk/android/build/maven`。也可以把整个目录复制给其他项目使用。接入应用在 `settings.gradle.kts` 中加入仓库，再在应用模块的 `build.gradle.kts` 中声明依赖。若应用也发布到 Google Play，仅在官网分发构建的依赖配置中引入此包，例如已有 `direct` 产品风味时用 `directImplementation`。[Play 安装权限政策](https://support.google.com/googleplay/android-developer/answer/12085295)
 
-在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.2.0。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入旧版的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
+在 Windows 上，从 `sdk/android` 运行以下命令可单独打包 0.2.1。接入方解压后，把含有 `distributish/` 子目录的目录作为 Maven 仓库地址。已接入旧版的应用可以将新版本目录合并到原本地仓库，再更新依赖版本。
 
 ```powershell
-tar.exe -a -cf ./build/apk-updater-0.2.0-maven.zip -C ./build/maven distributish/apk-updater/0.2.0
+tar.exe -a -cf ./build/apk-updater-0.2.1-maven.zip -C ./build/maven distributish/apk-updater/0.2.1
 ```
 
 ```kotlin
@@ -92,7 +92,7 @@ dependencyResolutionManagement {
 
 ```kotlin
 dependencies {
-    implementation("distributish:apk-updater:0.2.0")
+    implementation("distributish:apk-updater:0.2.1")
 }
 ```
 
@@ -158,6 +158,8 @@ updater.checkAndPrompt(
 ```
 
 用户选择“稍后”后，同一目标 build 的自动提示会暂停 24 小时。手动检查不受这个间隔限制。进入“允许来自此来源”设置后返回应用时，SDK 会重新检查授权并继续当前安装流程。
+
+应用决定何时检查更新。SDK 负责缓存、续传和清理文件，默认提示会根据本地文件显示“下载更新”“继续下载”或“安装更新”。用户取消系统安装或未授予安装权限后，已经下载的 APK 会保留。再次检查并选择“安装更新”时，SDK 会重新验证文件并请求系统确认。应用无需自行管理 APK 路径或下载进度。
 
 自定义提示界面时，使用 `check()` 获取已验签的更新。保存返回的 `offer`，在用户点击下载时，将它和当前 Activity 传给同一个 updater 实例。
 
@@ -319,7 +321,9 @@ SDK 对清单和 APK 执行以下验证。
 
 清单及其中的下载 URL 必须是同站点的根相对路径。对象存储可以返回一次 HTTPS 307 跳转。SDK 不会把认证头转发到对象存储。
 
-APK 下载中断时保留应用私有目录中的 `.part` 文件。再次下载同一 build 时使用 HTTP Range 续传。服务器返回完整响应时，SDK 会从零重新写入。临时对象存储链接过期后，SDK 会从清单中的原始 Artifact 地址重新申请下载。
+SDK 在应用私有目录中按 build 和清单中的 SHA-256 区分下载。网络中断或应用进程终止后，用户下次接受同一更新时，SDK 会从 `.part` 文件的实际长度发起 HTTP Range 续传。服务器返回完整响应时，SDK 会从零重新写入。临时对象存储链接过期后，SDK 会从清单中的原始 Artifact 地址重新申请下载。
+
+再次检查更新仍会请求更新信息，发现更新时会重新获取清单和签名。命中完整缓存时无需再次请求 APK。SDK 会核对长度和 SHA-256，并在安装前检查 APK 身份。校验失败的文件会被删除。取消系统安装或拒绝来源授权只结束本次安装，重启应用后仍可复用有效文件。成功升级后，SDK 在确认实际安装的 build 已达到目标时清理缓存。
 
 检查成功后，SDK 会清理已撤回或已被替代的 APK 和部分文件，并保留当前更新可复用的文件、正在下载的文件和待安装的 APK。收到 `no_update` 时也会清理。网络请求或清单验证失败时，SDK 仅清理已安装 build 及更早版本的过期文件，保留可供重试的下载。
 
@@ -360,7 +364,14 @@ python tests/storage_cleanup.py <adb-serial>
 python tests/process_death.py <adb-serial>
 ```
 
-旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变并显示相应下载百分比后再发剩余字节。缓存用例检查服务返回 `no_update` 和 HTTP 503 时，已撤回版本的部分文件是否分别被删除和保留。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+旋转用例在 APK 传输中途暂停服务响应，待屏幕方向改变并显示相应下载百分比后再发剩余字节。缓存用例检查系统取消、拒绝授权、缓存损坏、进程中断后的 Range 偏移、安装成功和更新检查后的文件清理。可以在设备序列号后加 `cancel`、`permission`、`corrupt` 或 `resume` 单独运行对应场景。进程恢复用例在系统 `PackageInstaller.Session.commit` 处设置断点，检查重新进入应用后仍使用同一个安装会话。
+
+**2026-12-20，SDK 0.2.1。** 在 Android 15（API 35）模拟器上，0.2.0 取消系统安装后重启应用并重试，共请求两次 APK。换用 0.2.1 后完成以下验证。
+
+- 取消系统安装或拒绝来源授权后重启，再次确认安装。两种场景从 build 100 升至 101 各只请求一次 APK，升级后已清理缓存。保持长度不变并修改一个字节后，SDK 重新下载了完整 APK。清单签名和摘要正确但 APK 内的构建号不符时，SDK 拒绝安装并删除文件。
+- 传输中终止应用，重启后发出 `Range: bytes=65536-`，服务返回 HTTP 206。英文和简体中文均显示对应的下载、继续和安装按钮。使用系统返回键关闭安装确认后也可复用 APK。
+- 8 个存储场景、旋转测试和两个安装会话进程恢复场景均通过。41 项 JVM 测试通过。与 0.2.0 对比，14 个公开类型的签名保持不变。
+- 独立示例从本地 Maven ZIP 离线构建成功。Godot 4.7.2 在临时示例工程中导入插件并注册脚本，插件和 Maven ZIP 包含相同的 SDK AAR。
 
 **2026-12-20，SDK 0.2.0。** 离线运行 38 项 SDK JVM 测试，覆盖更新和 `no_update` 中的字符串、布尔值、64 位整数、缺省空参数、只读集合和非法 JSON 类型。已生成本地 Maven `apk-updater:0.2.0` 和 Godot add-on ZIP，示例 APK 使用 0.2.0 坐标离线构建成功。Godot 4.7.2 在包含完整 add-on 的临时工程中完成脚本注册和导入；打包后的桥接 AAR 使用 `java.lang.Long` 声明 signal 构建号，并向 `Dictionary` 写入装箱后的 `Long`。与 0.1.2 AAR 的公开字节码对比确认，旧 `check()`、`checkAndPrompt()` 和 `UpdateCheckResult.NoUpdate` 签名保持不变。本次未执行 Android 设备安装验收。
 

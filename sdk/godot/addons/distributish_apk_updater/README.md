@@ -153,6 +153,12 @@ A check returning `true` means the request was accepted. The SDK presents
 the result. Manual checks provide feedback in Settings. Automatic checks
 honor the SDK's 24-hour “Later” choice for that build.
 
+The SDK manages APK storage for the game. After an interruption, **Resume
+download** requests the remaining bytes. If the player cancels Android's
+installer or declines install permission, the next check for the same update
+offers **Install update**. The SDK rechecks the APK before requesting Android
+confirmation. The game can use the same check methods after a restart.
+
 ## Try it in a standalone project
 
 In the Distributish checkout, extract the same ZIP into `sdk/godot/sample/`.

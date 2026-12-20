@@ -101,7 +101,7 @@ internal class UpdateInstallActivity : Activity() {
             } catch (failure: RuntimeException) {
                 if (failure !is ActivityNotFoundException && failure !is SecurityException) throw failure
                 if (original != null) {
-                    UpdateInstallState.clear(this)
+                    UpdateInstallState.endInstall(this)
                     Toast.makeText(this, R.string.distributish_update_confirmation_missing, Toast.LENGTH_LONG).show()
                     finish()
                     return true
@@ -129,7 +129,8 @@ internal class UpdateInstallActivity : Activity() {
         if (status == PackageInstaller.STATUS_SUCCESS) {
             UpdateInstallState.finishCompletedUpdate(this)
         } else {
-            UpdateInstallState.clear(this)
+            if (status == PackageInstaller.STATUS_FAILURE_INVALID) apk.delete()
+            UpdateInstallState.endInstall(this)
             Toast.makeText(this, R.string.distributish_update_install_failed, Toast.LENGTH_LONG).show()
         }
         finish()
@@ -149,7 +150,7 @@ internal class UpdateInstallActivity : Activity() {
         if (packageManager.canRequestPackageInstalls()) {
             install()
         } else {
-            UpdateInstallState.clear(this)
+            UpdateInstallState.endInstall(this)
             Toast.makeText(this, R.string.distributish_update_install_permission_denied, Toast.LENGTH_LONG).show()
             finish()
         }
@@ -166,7 +167,7 @@ internal class UpdateInstallActivity : Activity() {
             startActivityForResult(intent, REQUEST_INSTALL_PERMISSION)
         } catch (_: ActivityNotFoundException) {
             waitingForPermission = false
-            UpdateInstallState.clear(this)
+            UpdateInstallState.endInstall(this)
             Toast.makeText(this, R.string.distributish_update_install_settings_missing, Toast.LENGTH_LONG).show()
             finish()
         }
@@ -182,7 +183,7 @@ internal class UpdateInstallActivity : Activity() {
             var sessionId = preparedSessionId ?: -1
             try {
                 if (preparedSessionId == null) {
-                    ApkIdentity.verifyCandidate(this, apk, build)
+                    ApkIdentity.verifyOrDelete(this, apk, build)
                     val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
                         setAppPackageName(packageName)
                         setSize(apk.length())
@@ -207,7 +208,7 @@ internal class UpdateInstallActivity : Activity() {
                         // The system may already have consumed the failed session.
                     }
                 }
-                if (!committed) UpdateInstallState.clear(this)
+                if (!committed) UpdateInstallState.endInstall(this)
                 runOnUiThread {
                     if (committed) {
                         showWaitingView()

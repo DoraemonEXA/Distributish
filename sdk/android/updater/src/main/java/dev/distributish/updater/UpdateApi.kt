@@ -4,14 +4,16 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.app.Application
 import android.content.Context
+import android.os.Handler
+import android.os.Looper
 import android.text.format.Formatter
+import android.view.View
 import android.view.ViewGroup
 import android.widget.LinearLayout
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.os.Handler
-import android.os.Looper
 import java.io.File
+import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -111,7 +113,7 @@ public class DistributishUpdater(
             when (result) {
                 is UpdateCheckResult.Available -> {
                     if (trigger == UpdateTrigger.AUTOMATIC && isDeferred(result.offer.build)) return@check
-                    showOffer(host, result.offer)
+                    prepareOffer(result.offer)
                 }
                 UpdateCheckResult.NoUpdate -> if (trigger == UpdateTrigger.MANUAL) {
                     AlertDialog.Builder(host)
@@ -140,8 +142,27 @@ public class DistributishUpdater(
         }
     }
 
-    private fun showOffer(activity: Activity, offer: UpdateOffer) {
+    private fun prepareOffer(offer: UpdateOffer) {
         if (!PROMPT_VISIBLE.compareAndSet(false, true)) return
+        EXECUTOR.execute {
+            val action = protocol.downloadAction(offer, File(appContext.filesDir, UPDATE_DIRECTORY))
+            mainHandler.post {
+                val host = UpdateActivityCoordinator.currentActivity()
+                if (host == null || isDownloadInProgress() || UpdateInstallState.hasPendingInstall(appContext)) {
+                    PROMPT_VISIBLE.set(false)
+                    return@post
+                }
+                showOffer(host, offer, action)
+            }
+        }
+    }
+
+    private fun showOffer(activity: Activity, offer: UpdateOffer, action: DownloadAction) {
+        val button = when (action) {
+            DownloadAction.DOWNLOAD -> R.string.distributish_update_download
+            DownloadAction.RESUME -> R.string.distributish_update_resume
+            DownloadAction.INSTALL -> R.string.distributish_update_install
+        }
         val dialog = AlertDialog.Builder(activity)
             .setTitle(R.string.distributish_update_available_title)
             .setMessage(activity.getString(
@@ -149,7 +170,7 @@ public class DistributishUpdater(
                 offer.build,
                 Formatter.formatShortFileSize(activity, offer.length),
             ))
-            .setPositiveButton(R.string.distributish_update_download) { _, _ ->
+            .setPositiveButton(button) { _, _ ->
                 downloadAndInstall(activity, offer)
             }
             .setNegativeButton(R.string.distributish_update_later) { _, _ -> defer(offer.build) }
@@ -188,12 +209,7 @@ public class DistributishUpdater(
                         mainHandler.post { UpdateDownloadUi.update(percent) }
                     }
                 }
-                try {
-                    ApkIdentity.verifyCandidate(appContext, apk, offer.build)
-                } catch (invalid: UpdateException) {
-                    apk.delete()
-                    throw invalid
-                }
+                ApkIdentity.verifyOrDelete(appContext, apk, offer.build)
                 val reserved = UpdateInstallState.tryMarkPending(appContext, apk, offer.build)
                 if (!reserved) throw UpdateException("Could not reserve the update for installation")
                 mainHandler.post {
@@ -285,12 +301,13 @@ public class DistributishUpdater(
 
 internal object UpdateDownloadUi {
     private var active = false
-    private var percent = 0
-    private var dialog: DownloadProgressDialog? = null
+    // No transfer progress while inspecting a cached file or verifying a completed download.
+    private var percent: Int? = null
+    private var dialog = WeakReference<DownloadProgressDialog>(null)
 
     fun start(activity: Activity): Boolean {
         active = true
-        percent = 0
+        percent = null
         if (bind(activity)) return true
         active = false
         return false
@@ -301,25 +318,27 @@ internal object UpdateDownloadUi {
     }
 
     fun update(percent: Int) {
-        this.percent = percent.coerceIn(0, 100)
-        dialog?.takeIf { it.isShowing }?.update(this.percent)
+        this.percent = percent.takeIf { it in 0..99 }
+        dialog.get()?.takeIf { it.isShowing }?.update(this.percent)
     }
 
     fun finish() {
         active = false
-        dialog?.dismiss()
-        dialog = null
+        dialog.get()?.dismiss()
+        dialog.clear()
     }
 
     private fun bind(activity: Activity): Boolean {
         if (!activity.isActive()) return false
-        dialog?.takeIf { it.isOwnedBy(activity) && it.isShowing }?.let { return true }
-        dialog?.dismiss()
+        dialog.get()?.let {
+            if (it.isOwnedBy(activity) && it.isShowing) return true
+            it.dismiss()
+        }
         val replacement = DownloadProgressDialog(activity)
         replacement.update(percent)
-        dialog = replacement
-        if (replacement.show { if (dialog === replacement) dialog = null }) return true
-        if (dialog === replacement) dialog = null
+        dialog = WeakReference(replacement)
+        if (replacement.show { if (dialog.get() === replacement) dialog.clear() }) return true
+        if (dialog.get() === replacement) dialog.clear()
         return false
     }
 }
@@ -329,11 +348,8 @@ private class DownloadProgressDialog(private val activity: Activity) {
         max = 100
         layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
     }
-    private val label = TextView(activity).apply {
-        text = activity.getString(R.string.distributish_update_progress, 0)
-    }
+    private val label = TextView(activity)
     private val dialog = AlertDialog.Builder(activity)
-        .setTitle(R.string.distributish_update_downloading_title)
         .setView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             val padding = (24 * resources.displayMetrics.density).toInt()
@@ -350,10 +366,18 @@ private class DownloadProgressDialog(private val activity: Activity) {
 
     fun show(onDismiss: () -> Unit): Boolean = dialog.showOwnedBy(activity, onDismiss)
 
-    fun update(percent: Int) {
-        val value = percent.coerceIn(0, 100)
-        bar.progress = value
-        label.text = label.context.getString(R.string.distributish_update_progress, value)
+    fun update(percent: Int?) {
+        if (percent == null) {
+            dialog.setTitle(R.string.distributish_update_install_preparing)
+            bar.isIndeterminate = true
+            label.visibility = View.GONE
+        } else {
+            dialog.setTitle(R.string.distributish_update_downloading_title)
+            bar.isIndeterminate = false
+            bar.progress = percent
+            label.visibility = View.VISIBLE
+            label.text = label.context.getString(R.string.distributish_update_progress, percent)
+        }
     }
 
     fun dismiss() {

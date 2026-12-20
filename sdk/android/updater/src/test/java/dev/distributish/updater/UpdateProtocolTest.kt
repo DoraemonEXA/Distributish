@@ -277,6 +277,30 @@ class UpdateProtocolTest {
     }
 
     @Test
+    fun offersResumeOnlyForNonemptyIncompleteDownloads() {
+        val directory = Files.createTempDirectory("distributish-prompt").toFile()
+        try {
+            val protocol = UpdateProtocol(config())
+            val offer = offer()
+            val partial = partialFile(directory, offer)
+            partial.createNewFile()
+            assertEquals(DownloadAction.DOWNLOAD, protocol.downloadAction(offer, directory))
+
+            partial.writeBytes(apk.copyOf(4_096))
+            assertEquals(DownloadAction.RESUME, protocol.downloadAction(offer, directory))
+
+            // A previous process may have exited immediately before renaming the verified file.
+            partial.writeBytes(apk)
+            assertEquals(DownloadAction.INSTALL, protocol.downloadAction(offer, directory))
+            val completed = protocol.download(offer, directory) { _, _ -> }
+            assertArrayEquals(apk, completed.readBytes())
+            assertFalse(partial.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun resumesPartialDownloadWithRange() {
         var observedRange: String? = null
         server.createContext("/api/v1/artifacts/file/download") { exchange ->
@@ -294,6 +318,32 @@ class UpdateProtocolTest {
 
         assertEquals("bytes=4096-", observedRange)
         assertArrayEquals(apk, result.readBytes())
+    }
+
+    @Test
+    fun replacesThePartialWhenTheServerIgnoresRange() {
+        val directory = Files.createTempDirectory("distributish-range-fallback").toFile()
+        try {
+            var requested: String? = null
+            server.createContext("/api/v1/artifacts/file/download") { exchange ->
+                requested = exchange.requestHeaders.getFirst("Range")
+                exchange.respond(200, apk)
+            }
+            val protocol = UpdateProtocol(config())
+            val offer = offer()
+            val partial = partialFile(directory, offer)
+            partial.writeBytes(ByteArray(4_096))
+            val progress = mutableListOf<Long>()
+
+            val completed = protocol.download(offer, directory) { bytes, _ -> progress.add(bytes) }
+
+            assertEquals("bytes=4096-", requested)
+            assertEquals(0L, progress.first())
+            assertArrayEquals(apk, completed.readBytes())
+            assertFalse(partial.exists())
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test
@@ -443,6 +493,29 @@ class UpdateProtocolTest {
 
         assertEquals(5_120, partial.length())
         assertArrayEquals(apk.copyOfRange(0, 5_120), partial.readBytes())
+    }
+
+    @Test
+    fun discardsCorruptCacheAtThePromptAndRechecksBeforeInstallation() {
+        val directory = Files.createTempDirectory("distributish-corrupt-cache").toFile()
+        try {
+            installUpdateEndpoints()
+            val protocol = UpdateProtocol(config())
+            val offer = protocol.check(100)!!
+            val completed = cachedFile(directory, offer)
+            val corrupted = apk.copyOf().apply { this[0]++ }
+            completed.writeBytes(corrupted)
+            assertEquals(DownloadAction.DOWNLOAD, protocol.downloadAction(offer, directory))
+            assertFalse(completed.exists())
+
+            protocol.download(offer, directory) { _, _ -> }
+            assertEquals(DownloadAction.INSTALL, protocol.downloadAction(offer, directory))
+            completed.writeBytes(corrupted)
+            val retried = protocol.download(offer, directory) { _, _ -> }
+            assertArrayEquals(apk, retried.readBytes())
+        } finally {
+            directory.deleteRecursively()
+        }
     }
 
     @Test

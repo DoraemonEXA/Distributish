@@ -1,9 +1,11 @@
 """Run after publishing the AAR: python tests/storage_cleanup.py <serial> [case].
 
-Cases are offer, active, success, failure, or all. Requires Python 3, OpenSSL, adb and an
-unlocked API 33+ test device without dev.distributish.sample installed.
+Cases are offer, cancel, permission, corrupt, resume, active, success, failure, or all.
+Requires Python 3, OpenSSL, adb and an unlocked API 33+ test device without
+dev.distributish.sample installed.
 """
 
+import re
 import sys
 
 from rotation import Device, PACKAGE, run_with_fixture
@@ -18,20 +20,109 @@ def updater_partial(build, digest):
     return f"{UPDATE_DIRECTORY}/{build}-{digest}.apk.part"
 
 
+def installer_button(device, labels):
+    return device.wait_for(
+        f"Android installer button {labels}",
+        lambda: next(
+            (node for node in device.screen().iter("node")
+             if "packageinstaller" in node.get("package", "").lower()
+             and node.get("class") == "android.widget.Button"
+             and node.get("text", "").casefold() in labels),
+            None,
+        ),
+    )
+
+
+def accept_offer(device):
+    device.adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    button = device.wait_for(
+        "the sample update offer",
+        lambda: device.screen().find(
+            f".//node[@package='{PACKAGE}'][@resource-id='android:id/button1']"
+        ),
+    )
+    device.tap(button)
+    return button.get("text")
+
+
+def exercise_install_retry(device, server, case, current_partial):
+    adb = device.adb
+    server.finish_transfer.set()
+    before = server.request_counts["/apk"]
+    if case != "permission":
+        adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
+    initial = accept_offer(device)
+    if initial.casefold() != "download update":
+        raise AssertionError(f"Fresh install prompted with {initial!r}")
+    if case != "permission":
+        device.tap(installer_button(device, ("cancel", "取消")))
+    else:
+        device.wait_for("install source settings", lambda: device.screen().find(
+            ".//node[@package='com.android.settings']"
+        ))
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    device.wait_for("return to sample after cancellation", lambda: device.screen().find(
+        f".//node[@resource-id='{PACKAGE}:id/check']"
+    ))
+    adb("shell", "am", "force-stop", PACKAGE)
+    cached = current_partial.removesuffix(".part")
+    if not device.file_exists(cached):
+        raise AssertionError(f"{case} discarded the completed APK")
+    if case == "corrupt":
+        # Keep the size and name intact so only a digest check can detect the change.
+        adb("shell", "run-as", PACKAGE, "dd", "if=/dev/zero", f"of={cached}",
+            "bs=1", "count=1", "conv=notrunc")
+    adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
+    retry = accept_offer(device)
+    confirm = installer_button(device, ("update", "install", "更新", "安装"))
+    requests = server.request_counts["/apk"] - before
+    expected = (2, "download update") if case == "corrupt" else (1, "install update")
+    if (requests, retry.casefold()) != expected:
+        raise AssertionError(f"{case} retry made {requests} total APK requests with prompt {retry!r}")
+    if adb("shell", "run-as", PACKAGE, "sha256sum", cached).split()[0] != server.published_apk_sha256:
+        raise AssertionError("Installation did not use the signed APK")
+    device.tap(confirm)
+    device.wait_for("build 101 to be installed", lambda:
+                    re.search(r"\bversionCode=101\b", adb("shell", "dumpsys", "package", PACKAGE)))
+    server.respond_no_update()
+    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
+    device.wait_for("cleanup after upgrade", lambda: not device.file_exists(cached))
+    print(f"PASS: {case}, restart, confirmation and upgrade used {requests} APK GET(s) and reclaimed the APK.")
+
+
+def exercise_resume(device, server, current_partial):
+    adb = device.adb
+    server.transfer_started.clear()
+    server.finish_transfer.clear()
+    before = len(server.apk_ranges)
+    adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
+    accept_offer(device)
+    if not server.transfer_started.wait(10):
+        raise AssertionError("The first transfer never started")
+
+    def partial_length():
+        if not device.file_exists(current_partial):
+            return 0
+        return int(adb("shell", "run-as", PACKAGE, "stat", "-c", "%s", current_partial))
+
+    device.wait_for("a nonempty partial download", lambda: partial_length() > 0)
+    adb("shell", "am", "force-stop", PACKAGE)
+    offset = partial_length()
+    server.finish_transfer.set()
+    retry = accept_offer(device)
+    installer_button(device, ("update", "install", "更新", "安装"))
+    if server.apk_ranges[before:] != [None, f"bytes={offset}-"]:
+        raise AssertionError(f"Expected resume from {offset}, got {server.apk_ranges[before:]}")
+    if retry.casefold() != "resume download":
+        raise AssertionError(f"Partial APK prompted with {retry!r}")
+    print(f"PASS: after process death the SDK requested only bytes {offset} onward.")
+
+
 def exercise_active_download(device, server, current_partial):
     adb = device.adb
     server.transfer_started.clear()
     server.finish_transfer.clear()
-    adb("shell", "am", "start", "-W", "-n", PACKAGE + "/.MainActivity")
-    download = device.wait_for(
-        "the signed update offer",
-        lambda: next(
-            (node for node in device.screen().iter("node")
-             if node.get("text", "").casefold() == "download update"),
-            None,
-        ),
-    )
-    device.tap(download)
+    accept_offer(device)
     if not server.transfer_started.wait(10):
         raise AssertionError("The active-download fixture did not receive an APK request")
 
@@ -60,15 +151,7 @@ def exercise_active_download(device, server, current_partial):
     adb("shell", "appops", "set", PACKAGE, "REQUEST_INSTALL_PACKAGES", "allow")
     server.finish_transfer.set()
 
-    def install_confirmation():
-        for node in device.screen().iter("node"):
-            if ("packageinstaller" in node.get("package", "").lower()
-                    and node.get("class") == "android.widget.Button"
-                    and node.get("text", "").casefold() in ("update", "install", "更新", "安装")):
-                return node
-        return None
-
-    device.wait_for("installation confirmation after the preserved transfer", install_confirmation)
+    installer_button(device, ("update", "install", "更新", "安装"))
     print("PASS: overlapping discovery reclaimed stale bytes and preserved the active transfer.")
 
 
@@ -89,12 +172,20 @@ def exercise(serial, server, base_apk, case):
         installed = True
         adb("shell", "cmd", "locale", "set-app-locales", PACKAGE, "--locales", "en-US")
         adb("shell", "run-as", PACKAGE, "mkdir", "-p", UPDATE_DIRECTORY)
+        if case in ("cancel", "permission", "corrupt"):
+            exercise_install_retry(device, server, case, current_partial)
+            return
+        if case == "resume":
+            exercise_resume(device, server, current_partial)
+            return
         if case == "active":
             exercise_active_download(device, server, current_partial)
             return
-        paths = [WITHDRAWN_PARTIAL]
+        withdrawn = [WITHDRAWN_PARTIAL, WITHDRAWN_PARTIAL.removesuffix(".part")]
+        superseded = [SUPERSEDED_PARTIAL, SUPERSEDED_PARTIAL.removesuffix(".part")]
+        paths = list(withdrawn)
         if case == "offer":
-            paths.extend((current_partial, SUPERSEDED_PARTIAL))
+            paths.extend((current_partial, *superseded))
         for path in paths:
             adb("shell", "run-as", PACKAGE, "dd", "if=/dev/zero", f"of={path}", "bs=4096", "count=1")
         preserved = current_partial if case == "offer" else WITHDRAWN_PARTIAL
@@ -128,13 +219,14 @@ def exercise(serial, server, base_apk, case):
         )
 
         expected_withdrawn = case == "failure"
-        if device.file_exists(WITHDRAWN_PARTIAL) != expected_withdrawn:
-            action = "preserve" if expected_withdrawn else "reclaim"
-            raise AssertionError(f"Discovery did not {action} {WITHDRAWN_PARTIAL}")
+        for path in withdrawn:
+            if device.file_exists(path) != expected_withdrawn:
+                action = "preserve" if expected_withdrawn else "reclaim"
+                raise AssertionError(f"Discovery did not {action} {path}")
         if case != "success" and adb("shell", "run-as", PACKAGE, "sha256sum", preserved) != before:
             raise AssertionError(f"Discovery changed the resumable bytes in {preserved}")
-        if case == "offer" and device.file_exists(SUPERSEDED_PARTIAL):
-            raise AssertionError(f"Signed offer discovery preserved {SUPERSEDED_PARTIAL}")
+        if case == "offer" and any(device.file_exists(path) for path in superseded):
+            raise AssertionError("Signed offer discovery preserved superseded bytes")
 
         if case == "offer":
             print("PASS: signed offer retained its partial and reclaimed a superseded partial.")
@@ -149,9 +241,14 @@ def exercise(serial, server, base_apk, case):
         adb("reverse", "--remove", reverse_port, check=False)
 
 
+CASES = ("offer", "cancel", "permission", "corrupt", "resume", "active", "success", "failure")
+
+
 def exercise_cases(serial, server, base_apk, case):
-    cases = ("offer", "active", "success", "failure") if case == "all" else (case,)
-    for selected in cases:
+    published = server.responses
+    for selected in CASES if case == "all" else (case,):
+        server.responses = published
+        server.response_statuses = {}
         exercise(serial, server, base_apk, selected)
 
 
@@ -164,7 +261,7 @@ def main(serial, case):
 
 
 if __name__ == "__main__":
-    valid_cases = ("offer", "active", "success", "failure", "all")
+    valid_cases = (*CASES, "all")
     if (len(sys.argv) not in (2, 3)
             or len(sys.argv) == 3 and sys.argv[2] not in valid_cases):
         sys.exit(__doc__)
